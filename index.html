@@ -1793,8 +1793,6 @@ function initLembretes(){
   }
   verificarPermissaoNotif();
   renderLembretes();
-  if(lembInterval) clearInterval(lembInterval);
-  lembInterval = setInterval(checarLembretes, 30000);
 }
 
 function verificarPermissaoNotif(){
@@ -1838,15 +1836,16 @@ function salvarLembrete(){
 }
 
 function salvarLembretePush(id, txt, dtMs){
-  if(!window.oohDb) return;
+  if(!window.oohDb){toast('Aviso na nuvem indisponivel: use o botao Alarme no relogio',5000);return;}
   var token = localStorage.getItem('ooh_fcm_token');
-  if(!token) return;
+  if(!token){toast('Sem aviso com app fechado: ative as notificacoes ou use o Alarme no relogio',5000);return;}
   window.oohDb.collection('lembretes').doc(String(id)).set({
     txt: txt,
     dt: dtMs,
     token: token,
     enviado: false
-  }).catch(function(err){console.log('Erro ao salvar lembrete na nuvem', err);});
+  }).then(function(){toast('Lembrete enviado para a nuvem',2500);})
+    .catch(function(err){console.log('Erro ao salvar lembrete na nuvem', err);toast('Nao salvou na nuvem: use o Alarme no relogio',5000);});
 }
 
 function renderLembretes(){
@@ -1872,9 +1871,12 @@ function renderLembretes(){
                 '<span style="color:var(--warn);font-size:11px">&#x23F3; Aguardando</span>';
     return '<div style="background:'+bg+';border:1px solid '+bdr+';border-radius:12px;padding:14px;margin-bottom:10px;position:relative">'+
       '<button onclick="deletarLembrete('+l.id+')" style="position:absolute;top:10px;right:10px;background:none;border:none;color:var(--danger);font-size:18px;cursor:pointer">&#x2715;</button>'+
-      '<div style="font-size:14px;color:#fff;font-weight:600;margin-bottom:4px;padding-right:24px">'+l.txt+'</div>'+
+      '<div style="font-size:14px;color:#fff;font-weight:600;margin-bottom:4px;padding-right:24px">'+escHtml(l.txt)+'</div>'+
       '<div style="font-size:12px;color:var(--text2)">&#x1F4C5; '+dtStr+'</div>'+
       '<div style="margin-top:6px">'+badge+'</div>'+
+      (l.disparado?'':'<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">'+
+        '<button type="button" onclick="lembAlarmeRelogio('+l.id+')" class="btn btn-sm">&#x23F0; Alarme no relogio</button>'+
+        '<button type="button" onclick="lembBaixarIcs('+l.id+')" class="btn btn-sm">&#x1F4C5; Calendario</button></div>')+
       '</div>';
   }).join('');
 }
@@ -1906,27 +1908,83 @@ function checarLembretes(){
   }
 }
 
-function dispararAlarme(l){
-  // Notificacao visual
-  toast('&#x23F0; LEMBRETE: ' + l.txt, 6000);
-  // Notificacao do sistema
-  if('Notification' in window && Notification.permission === 'granted'){
-    new Notification('Ooh! Lembrete', {
-      body: l.txt,
-      icon: '/Ooh/icon-512.png',
-      badge: '/Ooh/icon-512.png',
-      vibrate: [300, 100, 300]
+function lembBip(){
+  try{
+    var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+    var ctx=new AC();
+    [0,0.35,0.7].forEach(function(t){
+      var o=ctx.createOscillator(),g=ctx.createGain();
+      o.frequency.value=880;o.connect(g);g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.25,ctx.currentTime+t);
+      o.start(ctx.currentTime+t);o.stop(ctx.currentTime+t+0.2);
     });
-  }
-  // Vibrar o celular
-  if('vibrate' in navigator) navigator.vibrate([500,200,500,200,500]);
+  }catch(e){}
 }
 
-// Inicia verificacao global quando app abre
+function mostrarNotificacao(titulo,opts){
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
+  // Android/Chrome NAO aceita new Notification(): precisa do service worker
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.ready.then(function(r){r.showNotification(titulo,opts);})
+      .catch(function(){try{new Notification(titulo,opts);}catch(e){}});
+  }else{
+    try{new Notification(titulo,opts);}catch(e){}
+  }
+}
+
+function dispararAlarme(l){
+  toast('&#x23F0; LEMBRETE: ' + escHtml(l.txt), 8000);
+  lembBip();
+  if('vibrate' in navigator) navigator.vibrate([500,200,500,200,500]);
+  mostrarNotificacao('Ooh! Lembrete',{body:l.txt,icon:'/Ooh/icon-512.png',badge:'/Ooh/icon-512.png',vibrate:[300,100,300],requireInteraction:true,tag:'ooh-lemb-'+l.id});
+}
+
+function lembPorId(id){
+  var lembs=JSON.parse(localStorage.getItem('ooh_lembretes')||'[]');
+  for(var i=0;i<lembs.length;i++){if(lembs[i].id===id)return lembs[i];}
+  return null;
+}
+
+// Alarme REAL no app Relogio do Android (toca mesmo com o Ooh! fechado)
+function lembAlarmeRelogio(id){
+  var l=lembPorId(id);if(!l)return;
+  var d=new Date(l.dt);
+  var msg=encodeURIComponent(l.txt.substring(0,60));
+  if(/android/i.test(navigator.userAgent)){
+    location.href='intent:#Intent;action=android.intent.action.SET_ALARM;'+
+      'i.android.intent.extra.alarm.HOUR='+d.getHours()+';'+
+      'i.android.intent.extra.alarm.MINUTES='+d.getMinutes()+';'+
+      'S.android.intent.extra.alarm.MESSAGE='+msg+';end';
+    toast('Abrindo o Relogio... confirme o alarme la',4000);
+  }else{
+    toast('Alarme no relogio so funciona no Android. Use o botao Calendario.',4000);
+  }
+}
+
+// Evento de calendario (.ics) com alarme: o app Calendario do celular avisa
+function lembBaixarIcs(id){
+  var l=lembPorId(id);if(!l)return;
+  function f(t){var d=new Date(t);return d.getUTCFullYear()+String(d.getUTCMonth()+1).padStart(2,'0')+String(d.getUTCDate()).padStart(2,'0')+'T'+String(d.getUTCHours()).padStart(2,'0')+String(d.getUTCMinutes()).padStart(2,'0')+'00Z';}
+  var tx=l.txt.replace(/[;,]/g,' ').replace(/\s+/g,' ');
+  var ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Ooh//PT','BEGIN:VEVENT',
+    'UID:ooh-'+l.id+'@ooh','DTSTAMP:'+f(Date.now()),'DTSTART:'+f(l.dt),'DTEND:'+f(l.dt+1800000),
+    'SUMMARY:'+tx,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+tx,'TRIGGER:PT0S','END:VALARM',
+    'END:VEVENT','END:VCALENDAR'].join(String.fromCharCode(13,10));
+  var url=URL.createObjectURL(new Blob([ics],{type:'text/calendar'}));
+  var a=document.createElement('a');a.href=url;a.download='lembrete-ooh.ics';
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  setTimeout(function(){URL.revokeObjectURL(url);},30000);
+  toast('Abra o arquivo para adicionar ao Calendario',4000);
+}
+
+// Verificacao global: a cada 30s e ao voltar para o app (celular congela timers em segundo plano)
 window.addEventListener('load', function(){
   checarLembretes();
   setInterval(checarLembretes, 30000);
 });
+document.addEventListener('visibilitychange', function(){if(!document.hidden)checarLembretes();});
+window.addEventListener('focus', checarLembretes);
+window.addEventListener('pageshow', checarLembretes);
 
 
 // ===== TIMER & CRONOMETRO =====
@@ -2056,7 +2114,7 @@ function dispararTimerAlarme(msg){
   toast('&#x23F0; '+msg, 5000);
   if('vibrate' in navigator) navigator.vibrate([500,200,500,200,500,200,500]);
   if('Notification' in window && Notification.permission==='granted'){
-    new Notification('Ooh! '+msg,{icon:'/Ooh/icon-512.png',vibrate:[300,100,300]});
+    mostrarNotificacao('Ooh! '+msg,{icon:'/Ooh/icon-512.png',vibrate:[300,100,300]});
   }
 }
 
