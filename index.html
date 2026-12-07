@@ -211,8 +211,15 @@ select{appearance:none;-webkit-appearance:none}
       <div class="tool-name">Calculadora</div>
       <div class="tool-desc">Operações e %</div>
     </div>
+    <!-- Q -->
+    <div class="tool-card" onclick="abrirQrLeitor()" style="background:linear-gradient(145deg,#0F766E,#115E59)">
+      <span class="tool-alpha">Q</span>
+      <div class="tool-icon">&#x1F4F7;</div>
+      <div class="tool-name">Leitor QR</div>
+      <div class="tool-desc">Abre o link sozinho</div>
+    </div>
     <!-- S -->
-    <div class="tool-card scanner" onclick="abrirScanner()">
+    <div class="tool-card scanner" onclick="abrirScanner()" onclick="abrirScanner()">
       <span class="tool-alpha">S</span>
       <div class="tool-icon">&#x1F4C3;</div>
       <div class="tool-name">Scanner</div>
@@ -694,6 +701,9 @@ select{appearance:none;-webkit-appearance:none}
       <button id="btn-timer-start" class="btn btn-primary" style="flex:2;font-size:18px" onclick="toggleTimer()">&#x25B6; Iniciar</button>
       <button class="btn btn-ghost" style="flex:1" onclick="resetTimer()">&#x21BA; Reset</button>
     </div>
+    <div style="padding:0 16px 16px">
+      <button type="button" class="btn btn-ghost btn-sm" style="width:100%" onclick="timerNoRelogio()">&#x23F2; Timer no relogio do celular (toca com o app fechado)</button>
+    </div>
     <!-- Multiplos timers ativos -->
     <div style="padding:0 16px">
       <div style="font-size:12px;color:var(--text2);margin-bottom:8px;font-weight:700">TIMERS ATIVOS</div>
@@ -774,6 +784,26 @@ select{appearance:none;-webkit-appearance:none}
   </div>
 </div>
 
+<!-- LEITOR QR -->
+<div class="screen" id="screen-qrler">
+  <div class="page-head">
+    <button class="back-btn" onclick="history.back()">&#x2190;</button>
+    <div class="icon" style="background:linear-gradient(145deg,#0F766E,#115E59)">&#x1F4F7;</div>
+    <h1>Leitor QR</h1>
+  </div>
+  <div style="padding:8px 16px 90px">
+    <div id="qrl-reader" style="width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:240px"></div>
+    <div id="qrl-status" style="text-align:center;color:var(--text2);font-size:14px;margin:12px 0">Aponte a camera para o QR ou codigo de barras</div>
+    <div id="qrl-result" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:14px;font-size:14px;color:#fff;word-break:break-all;margin-bottom:10px"></div>
+    <div id="qrl-acoes" style="display:none;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
+    <button type="button" class="btn btn-primary" style="width:100%;margin-bottom:8px" onclick="qrlIniciar()">&#x1F4F7; Ler outro codigo</button>
+    <label class="btn btn-ghost" style="width:100%;display:block;text-align:center;cursor:pointer;box-sizing:border-box">
+      &#x1F5BC; Ler de uma imagem
+      <input type="file" accept="image/*" style="display:none" onchange="qrlImagem(this)">
+    </label>
+  </div>
+</div>
+
 <!-- EXTRAS -->
 <div class="screen" id="screen-extras">
   <div class="page-head"><div class="icon" style="background:#042a30">&#x1F9F0;</div><h1>Extras</h1></div>
@@ -844,12 +874,13 @@ function goTo(s){
   var nb=document.getElementById('nav-'+s);
   if(nb)nb.classList.add('active');
   try{if(s!=='qr')pararCam();}catch(e){}
+  try{if(s!=='qrler')qrlParar();}catch(e){}
   try{if(s!=='scanner')scannerFecharCamera();}catch(e){}
   if(s==='extras')carregarNotas();
   if(s==='lembretes')initLembretes();
   if(s==='cal')setTimeout(function(){if(document.getElementById('cal-pane-lemb')&&document.getElementById('cal-pane-lemb').classList.contains('active'))initLembretes();},50);
   if(s==='veiculos'){veiFecharCadastro();veiRenderLista();}
-  if(s==='timer'){resetTimer();setTimeout(renderCookPresets,100);}
+  if(s==='timer'){if(!timerRodando&&timerSeg<=0)resetTimer();setTimeout(renderCookPresets,100);}
   if(s==='calc'){calcRenderHist();}
   if(s==='cal'){try{calInit();}catch(e){toast('Erro agenda: '+e.message,5000);}}
   if(s==='lembretes'){goTo('cal');calTabSwitch('lemb');return;}
@@ -1908,17 +1939,61 @@ function checarLembretes(){
   }
 }
 
-function lembBip(){
+var _oohCtx=null;
+function oohAudio(){
   try{
-    var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-    var ctx=new AC();
+    var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
+    if(!_oohCtx)_oohCtx=new AC();
+    if(_oohCtx.state==='suspended')_oohCtx.resume();
+    return _oohCtx;
+  }catch(e){return null;}
+}
+function lembBip(){
+  var ctx=oohAudio();if(!ctx)return;
+  try{
     [0,0.35,0.7].forEach(function(t){
       var o=ctx.createOscillator(),g=ctx.createGain();
       o.frequency.value=880;o.connect(g);g.connect(ctx.destination);
-      g.gain.setValueAtTime(0.25,ctx.currentTime+t);
+      g.gain.setValueAtTime(0.3,ctx.currentTime+t);
       o.start(ctx.currentTime+t);o.stop(ctx.currentTime+t+0.2);
     });
   }catch(e){}
+}
+var _alarmeInt=null;
+function alarmeSonoro(titulo,msg){
+  alarmePararSom();
+  var ov=document.getElementById('alarme-overlay');
+  if(!ov){
+    ov=document.createElement('div');ov.id='alarme-overlay';
+    ov.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center';
+    document.body.appendChild(ov);
+  }
+  ov.innerHTML='<div style="font-size:64px">&#x23F0;</div><div style="font-size:13px;color:#aaa">'+escHtml(titulo)+'</div><div style="font-size:22px;font-weight:800;color:#fff;word-break:break-word">'+escHtml(msg)+'</div>'+
+    '<button type="button" onclick="alarmePararSom()" style="padding:16px 40px;border-radius:14px;border:none;background:#10B981;color:#fff;font-size:18px;font-weight:800;cursor:pointer">Parar alarme</button>';
+  ov.style.display='flex';
+  var n=0;
+  function toca(){
+    lembBip();
+    if('vibrate' in navigator)navigator.vibrate([500,200,500]);
+    if(++n>=40)alarmePararSom();
+  }
+  toca();
+  _alarmeInt=setInterval(toca,1500);
+}
+function alarmePararSom(){
+  if(_alarmeInt){clearInterval(_alarmeInt);_alarmeInt=null;}
+  var ov=document.getElementById('alarme-overlay');if(ov)ov.style.display='none';
+  if('vibrate' in navigator)navigator.vibrate(0);
+}
+var _wakeLock=null;
+function telaLigadaPedir(){
+  try{if('wakeLock' in navigator)navigator.wakeLock.request('screen').then(function(w){_wakeLock=w;}).catch(function(){});}catch(e){}
+}
+function telaLigadaLiberar(){
+  try{if(_wakeLock){_wakeLock.release();_wakeLock=null;}}catch(e){}
+}
+function pedirNotifSeNecessario(){
+  try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission().then(function(p){if(p==='granted')try{registrarTokenPush();}catch(e){}});}catch(e){}
 }
 
 function mostrarNotificacao(titulo,opts){
@@ -1933,9 +2008,7 @@ function mostrarNotificacao(titulo,opts){
 }
 
 function dispararAlarme(l){
-  toast('&#x23F0; LEMBRETE: ' + escHtml(l.txt), 8000);
-  lembBip();
-  if('vibrate' in navigator) navigator.vibrate([500,200,500,200,500]);
+  alarmeSonoro('Ooh! Lembrete',l.txt);
   mostrarNotificacao('Ooh! Lembrete',{body:l.txt,icon:'/Ooh/icon-512.png',badge:'/Ooh/icon-512.png',vibrate:[300,100,300],requireInteraction:true,tag:'ooh-lemb-'+l.id});
 }
 
@@ -1982,9 +2055,105 @@ window.addEventListener('load', function(){
   checarLembretes();
   setInterval(checarLembretes, 30000);
 });
-document.addEventListener('visibilitychange', function(){if(!document.hidden)checarLembretes();});
+document.addEventListener('visibilitychange', function(){if(!document.hidden){checarLembretes();timerTick();if(timerRodando)telaLigadaPedir();}});
 window.addEventListener('focus', checarLembretes);
 window.addEventListener('pageshow', checarLembretes);
+
+
+
+// ===== LEITOR QR (abre sozinho) =====
+var qrlScanner=null,qrlLendo=false;
+function abrirQrLeitor(){
+  goTo('qrler');
+  qrlIniciar();
+}
+function qrlIniciar(){
+  if(typeof Html5Qrcode==='undefined'){toast('Leitor ainda carregando, tente de novo',3000);return;}
+  qrlParar();
+  document.getElementById('qrl-result').style.display='none';
+  document.getElementById('qrl-acoes').style.display='none';
+  document.getElementById('qrl-status').textContent='Aponte a camera para o QR ou codigo de barras';
+  qrlLendo=true;
+  var F=Html5QrcodeSupportedFormats;
+  qrlScanner=new Html5Qrcode('qrl-reader');
+  qrlScanner.start({facingMode:'environment'},
+    {fps:10,qrbox:{width:250,height:250},formatsToSupport:[F.QR_CODE,F.EAN_13,F.EAN_8,F.CODE_128,F.CODE_39,F.UPC_A,F.ITF]},
+    function(txt){
+      if(!qrlLendo)return;
+      qrlLendo=false;
+      qrlParar();
+      qrlResultado(txt);
+    },function(){})
+    .catch(function(){
+      qrlLendo=false;
+      document.getElementById('qrl-status').textContent='Camera indisponivel. Permita o uso da camera ou leia de uma imagem.';
+    });
+}
+function qrlParar(){
+  qrlLendo=false;
+  var sc=qrlScanner;qrlScanner=null;
+  if(sc){
+    sc.stop().then(function(){try{sc.clear();}catch(e){}}).catch(function(){});
+  }
+}
+function qrlImagem(input){
+  if(!input.files||!input.files[0])return;
+  var file=input.files[0];
+  qrlParar();
+  document.getElementById('qrl-status').textContent='Analisando imagem...';
+  function viaLib(){
+    try{
+      var tmp=document.getElementById('_qrl_tmp');
+      if(!tmp){tmp=document.createElement('div');tmp.id='_qrl_tmp';tmp.style.cssText='position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden';document.body.appendChild(tmp);}
+      new Html5Qrcode('_qrl_tmp').scanFile(file,false).then(qrlResultado)
+        .catch(function(){document.getElementById('qrl-status').textContent='Nenhum codigo encontrado na imagem';});
+    }catch(e){document.getElementById('qrl-status').textContent='Erro ao ler a imagem';}
+  }
+  if(typeof BarcodeDetector!=='undefined'){
+    var url=URL.createObjectURL(file),img=new Image();
+    img.onload=function(){
+      new BarcodeDetector({formats:['qr_code','code_128','ean_13','ean_8','upc_a','code_39','itf']}).detect(img)
+        .then(function(c){URL.revokeObjectURL(url);if(c.length)qrlResultado(c[0].rawValue);else viaLib();})
+        .catch(function(){URL.revokeObjectURL(url);viaLib();});
+    };
+    img.onerror=function(){URL.revokeObjectURL(url);viaLib();};
+    img.src=url;
+  }else viaLib();
+  input.value='';
+}
+// So abre links seguros: http, https, mailto e tel (nunca javascript:, data: etc.)
+function qrlLinkSeguro(t){
+  t=String(t).trim();
+  return /^(https?:\/\/|mailto:|tel:)/i.test(t)?t:null;
+}
+function qrlAbrir(url){
+  if(/^https?:/i.test(url)){
+    var w=null;
+    try{w=window.open(url,'_blank','noopener');}catch(e){}
+    if(!w)location.href=url;   // popup bloqueado (sem toque do usuario): abre na mesma janela
+  }else{
+    location.href=url;
+  }
+}
+function qrlResultado(txt){
+  if('vibrate' in navigator)navigator.vibrate(120);
+  var res=document.getElementById('qrl-result'),ac=document.getElementById('qrl-acoes');
+  res.style.display='block';res.textContent=txt;
+  ac.style.display='flex';ac.innerHTML='';
+  var cp=document.createElement('button');cp.type='button';cp.className='btn btn-ghost btn-sm';cp.textContent='Copiar';
+  cp.onclick=function(){try{navigator.clipboard.writeText(txt);toast('Copiado!');}catch(e){}};
+  ac.appendChild(cp);
+  var link=qrlLinkSeguro(txt);
+  if(link){
+    var ab=document.createElement('button');ab.type='button';ab.className='btn btn-primary btn-sm';ab.textContent='Abrir de novo';
+    ab.onclick=function(){qrlAbrir(link);};
+    ac.appendChild(ab);
+    document.getElementById('qrl-status').textContent='Abrindo link...';
+    qrlAbrir(link);
+  }else{
+    document.getElementById('qrl-status').textContent='Codigo lido (nao e um link)';
+  }
+}
 
 
 // ===== TIMER & CRONOMETRO =====
@@ -2016,38 +2185,48 @@ function toggleTimer(){
   }
 }
 
+var timerFim=0;
+function timerTick(){
+  if(!timerRodando)return;
+  timerSeg=Math.max(0,Math.ceil((timerFim-Date.now())/1000));
+  atualizarDisplayTimer();
+  if(timerSeg<=0){
+    clearInterval(timerAtivo);timerRodando=false;
+    document.getElementById('btn-timer-start').innerHTML='&#x25B6; Iniciar';
+    document.getElementById('timer-display').style.color='#10B981';
+    document.getElementById('timer-status').textContent='Tempo esgotado!';
+    telaLigadaLiberar();
+    dispararTimerAlarme('Timer concluido!');
+  }
+}
 function iniciarTimer(){
   if(!timerRodando){
+    oohAudio();
     var m=parseInt(document.getElementById('timer-min').value)||0;
     var s=parseInt(document.getElementById('timer-seg').value)||0;
-    if(timerSeg===0) timerSeg=(m*60)+s;
+    if(timerSeg<=0) timerSeg=(m*60)+s;
     if(timerSeg<=0){toast('Defina um tempo');return;}
     atualizarDisplayTimer();
     timerRodando=true;
+    timerFim=Date.now()+timerSeg*1000;
     document.getElementById('btn-timer-start').innerHTML='&#x23F8; Pausar';
     document.getElementById('timer-status').textContent='Contando...';
-    timerAtivo=setInterval(function(){
-      timerSeg--;
-      atualizarDisplayTimer();
-      if(timerSeg<=0){
-        clearInterval(timerAtivo);timerRodando=false;
-        document.getElementById('btn-timer-start').innerHTML='&#x25B6; Iniciar';
-        document.getElementById('timer-display').style.color='#10B981';
-        document.getElementById('timer-status').textContent='Tempo esgotado!';
-        dispararTimerAlarme('Timer concluido!');
-      }
-    },1000);
+    pedirNotifSeNecessario();
+    telaLigadaPedir();
+    clearInterval(timerAtivo);
+    timerAtivo=setInterval(timerTick,250);
   }
 }
 
 function pausarTimer(){
-  clearInterval(timerAtivo);timerRodando=false;
+  timerTick();
+  clearInterval(timerAtivo);timerRodando=false;telaLigadaLiberar();
   document.getElementById('btn-timer-start').innerHTML='&#x25B6; Continuar';
   document.getElementById('timer-status').textContent='Pausado';
 }
 
 function resetTimer(){
-  clearInterval(timerAtivo);timerRodando=false;timerSeg=0;
+  clearInterval(timerAtivo);timerRodando=false;timerSeg=0;telaLigadaLiberar();
   document.getElementById('btn-timer-start').innerHTML='&#x25B6; Iniciar';
   document.getElementById('timer-display').textContent='00:00';
   document.getElementById('timer-display').style.color='#fff';
@@ -2069,12 +2248,13 @@ function adicionarTimer(){
   var total=(m*60)+s;
   if(total<=0){toast('Defina um tempo');return;}
   var id=Date.now();
-  timerMultiplos.push({id:id,total:total,restante:total,rodando:true,label:'Timer '+(timerMultiplos.length+1)});
+  oohAudio();pedirNotifSeNecessario();
+  timerMultiplos.push({id:id,total:total,restante:total,fim:Date.now()+total*1000,rodando:true,label:'Timer '+(timerMultiplos.length+1)});
   var interval=setInterval(function(){
     var t=timerMultiplos.find(function(x){return x.id===id;});
     if(!t){clearInterval(interval);return;}
     if(!t.rodando)return;
-    t.restante--;
+    t.restante=Math.max(0,Math.ceil((t.fim-Date.now())/1000));
     renderTimersLista();
     if(t.restante<=0){
       clearInterval(interval);
@@ -2084,7 +2264,7 @@ function adicionarTimer(){
         renderTimersLista();
       },5000);
     }
-  },1000);
+  },250);
   renderTimersLista();
   toast('Timer adicionado!');
 }
@@ -2111,11 +2291,22 @@ function removerTimer(id){
 }
 
 function dispararTimerAlarme(msg){
-  toast('&#x23F0; '+msg, 5000);
-  if('vibrate' in navigator) navigator.vibrate([500,200,500,200,500,200,500]);
-  if('Notification' in window && Notification.permission==='granted'){
-    mostrarNotificacao('Ooh! '+msg,{icon:'/Ooh/icon-512.png',vibrate:[300,100,300]});
-  }
+  alarmeSonoro('Ooh! Timer',msg);
+  mostrarNotificacao('Ooh! '+msg,{icon:'/Ooh/icon-512.png',badge:'/Ooh/icon-192.png',vibrate:[300,100,300],requireInteraction:true,tag:'ooh-timer'});
+}
+
+// Timer real do app Relogio do Android (toca com o Ooh! fechado)
+function timerNoRelogio(){
+  var m=parseInt(document.getElementById('timer-min').value)||0;
+  var sg=parseInt(document.getElementById('timer-seg').value)||0;
+  var total=timerRodando?timerSeg:((timerSeg>0)?timerSeg:(m*60+sg));
+  if(total<=0){toast('Defina um tempo');return;}
+  if(!/android/i.test(navigator.userAgent)){toast('Timer no relogio so funciona no Android',4000);return;}
+  location.href='intent:#Intent;action=android.intent.action.SET_TIMER;'+
+    'i.android.intent.extra.alarm.LENGTH='+total+';'+
+    'S.android.intent.extra.alarm.MESSAGE=Ooh! Timer;'+
+    'B.android.intent.extra.alarm.SKIP_UI=true;end';
+  toast('Enviado ao Relogio do celular',4000);
 }
 
 // CRONOMETRO
