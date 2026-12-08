@@ -512,6 +512,10 @@ select{appearance:none;-webkit-appearance:none}
           <input type="time" id="lemb-hora">
         </div>
       </div>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--text2);margin:2px 0 12px;line-height:1.4">
+        <input type="checkbox" id="lemb-relogio" checked style="margin-top:3px">
+        <span>Criar tambem o alarme no <b>Relogio do celular</b> (toca com o app fechado e o celular travado). So para as proximas 24 horas.</span>
+      </label>
       <button class="btn btn-primary" onclick="salvarLembrete()">&#x23F0; Salvar Lembrete</button>
     </div>
     <div style="padding:0 16px 80px">
@@ -1881,6 +1885,14 @@ function salvarLembrete(){
   toast('Lembrete salvo!');
   checarLembretes();
   salvarLembretePush(novoId, txt, dt.getTime());
+  var cb=document.getElementById('lemb-relogio');
+  if(cb&&cb.checked){
+    if(dt.getTime()-Date.now()<=86400000){
+      setTimeout(function(){lembAlarmeRelogio(novoId);},700);
+    }else{
+      toast('Mais de 24h: o Relogio nao guarda data. Use o botao Calendario no lembrete.',6000);
+    }
+  }
 }
 
 function salvarLembretePush(id, txt, dtMs){
@@ -2039,6 +2051,7 @@ function lembPorId(id){
 function lembAlarmeRelogio(id){
   var l=lembPorId(id);if(!l)return;
   var d=new Date(l.dt);
+  if(l.dt-Date.now()>86400000){toast('Mais de 24h: o Relogio nao guarda data. Use o botao Calendario.',5000);return;}
   var msg=encodeURIComponent(l.txt.substring(0,60));
   if(/android/i.test(navigator.userAgent)){
     location.href='intent:#Intent;action=android.intent.action.SET_ALARM;'+
@@ -2089,59 +2102,11 @@ function qrlIniciar(){
   qrlParar();
   document.getElementById('qrl-result').style.display='none';
   document.getElementById('qrl-acoes').style.display='none';
-  qrlStatus('Aponte a camera para o QR ou codigo de barras');
+  if(typeof Html5Qrcode==='undefined'){qrlStatus('Leitor ainda carregando, aguarde e toque em Ler outro codigo');return;}
+  qrlStatus('Abrindo a camera... se o Android pedir, toque em Permitir');
   qrlLendo=true;
-  if('BarcodeDetector' in window&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
-    qrlNativo();
-  }else{
-    qrlBiblioteca();
-  }
-}
-// Caminho 1: leitor nativo do Chrome (BarcodeDetector) lendo o video inteiro em alta resolucao
-function qrlNativo(){
-  var todos=['qr_code','code_128','ean_13','ean_8','upc_a','code_39','itf'];
-  var pronto=(BarcodeDetector.getSupportedFormats?BarcodeDetector.getSupportedFormats():Promise.resolve(todos));
-  pronto.then(function(sup){
-    var f=todos.filter(function(x){return sup.indexOf(x)>=0;});
-    if(!f.length)f=['qr_code'];
-    var det=new BarcodeDetector({formats:f});
-    return navigator.mediaDevices.getUserMedia({
-      video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false
-    }).then(function(stream){
-      if(!qrlLendo){stream.getTracks().forEach(function(t){t.stop();});return;}
-      qrlStream=stream;
-      try{stream.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){});}catch(e){}
-      var box=document.getElementById('qrl-reader');
-      box.innerHTML='';
-      var v=document.createElement('video');
-      v.setAttribute('playsinline','');v.muted=true;v.autoplay=true;
-      v.style.cssText='width:100%;display:block;max-height:60vh;object-fit:cover';
-      v.srcObject=stream;
-      box.appendChild(v);
-      v.play().catch(function(){});
-      qrlStatus('Aponte a camera para o QR ou codigo de barras');
-      function ciclo(){
-        if(!qrlLendo||qrlStream!==stream)return;
-        if(v.readyState>=2){
-          det.detect(v).then(function(c){
-            if(!qrlLendo)return;
-            if(c.length&&c[0].rawValue){qrlLendo=false;qrlParar();qrlResultado(c[0].rawValue);}
-            else qrlTimer=setTimeout(ciclo,120);
-          }).catch(function(){qrlTimer=setTimeout(ciclo,250);});
-        }else qrlTimer=setTimeout(ciclo,120);
-      }
-      ciclo();
-    });
-  }).catch(function(e){
-    qrlParar();
-    qrlStatus('Camera indisponivel ('+((e&&e.name)||'erro')+'). Permita a camera para o Ooh! ou use Ler de uma imagem.');
-  });
-}
-// Caminho 2: biblioteca html5-qrcode (quando o navegador nao tem leitor nativo), lendo o quadro inteiro
-function qrlBiblioteca(){
-  if(typeof Html5Qrcode==='undefined'){toast('Leitor ainda carregando, tente de novo',3000);return;}
   var F=Html5QrcodeSupportedFormats;
-  qrlScanner=new Html5Qrcode('qrl-reader');
+  qrlScanner=new Html5Qrcode('qrl-reader',{experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
   qrlScanner.start({facingMode:'environment'},
     {fps:12,formatsToSupport:[F.QR_CODE,F.EAN_13,F.EAN_8,F.CODE_128,F.CODE_39,F.UPC_A,F.ITF]},
     function(txt){
@@ -2150,9 +2115,11 @@ function qrlBiblioteca(){
       qrlParar();
       qrlResultado(txt);
     },function(){})
+    .then(function(){qrlStatus('Aponte a camera para o QR ou codigo de barras');})
     .catch(function(e){
       qrlLendo=false;
-      qrlStatus('Camera indisponivel. Permita o uso da camera ou leia de uma imagem.');
+      var m=String((e&&(e.name||e.message))||e||'erro').slice(0,90);
+      qrlStatus('Camera nao abriu: '+m+'. Use o botao Fotografar o QR abaixo.');
     });
 }
 function qrlParar(){
