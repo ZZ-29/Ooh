@@ -731,6 +731,30 @@ select{appearance:none;-webkit-appearance:none}
 
 </div><!-- /screen-timer -->
 
+<!-- LEITOR QR -->
+<div class="screen" id="screen-qrler">
+  <div class="page-head">
+    <button class="back-btn" onclick="history.back()">&#x2190;</button>
+    <div class="icon" style="background:linear-gradient(145deg,#0F766E,#115E59)">&#x1F4F7;</div>
+    <h1>Leitor QR</h1>
+  </div>
+  <div style="padding:8px 16px 90px">
+    <div id="qrl-reader" style="width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:240px"></div>
+    <div id="qrl-status" style="text-align:center;color:var(--text2);font-size:14px;margin:12px 0">Aponte a camera para o QR ou codigo de barras</div>
+    <div id="qrl-result" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:14px;font-size:14px;color:#fff;word-break:break-all;margin-bottom:10px"></div>
+    <div id="qrl-acoes" style="display:none;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
+    <button type="button" class="btn btn-primary" style="width:100%;margin-bottom:8px" onclick="qrlIniciar()">&#x1F4F7; Ler outro codigo</button>
+    <label class="btn btn-primary" style="width:100%;display:block;text-align:center;cursor:pointer;box-sizing:border-box;margin-bottom:8px">
+      &#x1F4F8; Fotografar o QR (usa a camera do celular)
+      <input type="file" accept="image/*" capture="environment" style="display:none" onchange="qrlImagem(this)">
+    </label>
+    <label class="btn btn-ghost" style="width:100%;display:block;text-align:center;cursor:pointer;box-sizing:border-box">
+      &#x1F5BC; Ler de uma imagem
+      <input type="file" accept="image/*" style="display:none" onchange="qrlImagem(this)">
+    </label>
+  </div>
+</div>
+
 <div class="screen" id="screen-scanner">
   <!-- Step 1: Capturar foto via câmera nativa ou galeria -->
   <div id="scanner-step1" style="position:fixed;top:0;left:0;right:0;bottom:0;z-index:200;background:#0B1120;display:none;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:32px">
@@ -798,30 +822,6 @@ select{appearance:none;-webkit-appearance:none}
       <button type="button" onclick="scannerCompartilhar()" style="padding:11px 4px;border-radius:11px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:#fff;font-size:13px;font-weight:600;cursor:pointer">📤 Enviar</button>
       <button type="button" onclick="scannerNovo()" style="padding:11px 4px;border-radius:11px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.7);font-size:13px;font-weight:600;cursor:pointer">↩ Novo</button>
     </div>
-  </div>
-</div>
-
-<!-- LEITOR QR -->
-<div class="screen" id="screen-qrler">
-  <div class="page-head">
-    <button class="back-btn" onclick="history.back()">&#x2190;</button>
-    <div class="icon" style="background:linear-gradient(145deg,#0F766E,#115E59)">&#x1F4F7;</div>
-    <h1>Leitor QR</h1>
-  </div>
-  <div style="padding:8px 16px 90px">
-    <div id="qrl-reader" style="width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:240px"></div>
-    <div id="qrl-status" style="text-align:center;color:var(--text2);font-size:14px;margin:12px 0">Aponte a camera para o QR ou codigo de barras</div>
-    <div id="qrl-result" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:14px;font-size:14px;color:#fff;word-break:break-all;margin-bottom:10px"></div>
-    <div id="qrl-acoes" style="display:none;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
-    <button type="button" class="btn btn-primary" style="width:100%;margin-bottom:8px" onclick="qrlIniciar()">&#x1F4F7; Ler outro codigo</button>
-    <label class="btn btn-primary" style="width:100%;display:block;text-align:center;cursor:pointer;box-sizing:border-box;margin-bottom:8px">
-      &#x1F4F8; Fotografar o QR (usa a camera do celular)
-      <input type="file" accept="image/*" capture="environment" style="display:none" onchange="qrlImagem(this)">
-    </label>
-    <label class="btn btn-ghost" style="width:100%;display:block;text-align:center;cursor:pointer;box-sizing:border-box">
-      &#x1F5BC; Ler de uma imagem
-      <input type="file" accept="image/*" style="display:none" onchange="qrlImagem(this)">
-    </label>
   </div>
 </div>
 
