@@ -810,6 +810,10 @@ select{appearance:none;-webkit-appearance:none}
     <div id="qrl-result" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:14px;font-size:14px;color:#fff;word-break:break-all;margin-bottom:10px"></div>
     <div id="qrl-acoes" style="display:none;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
     <button type="button" class="btn btn-primary" style="width:100%;margin-bottom:8px" onclick="qrlIniciar()">&#x1F4F7; Ler outro codigo</button>
+    <label class="btn btn-primary" style="width:100%;display:block;text-align:center;cursor:pointer;box-sizing:border-box;margin-bottom:8px">
+      &#x1F4F8; Fotografar o QR (usa a camera do celular)
+      <input type="file" accept="image/*" capture="environment" style="display:none" onchange="qrlImagem(this)">
+    </label>
     <label class="btn btn-ghost" style="width:100%;display:block;text-align:center;cursor:pointer;box-sizing:border-box">
       &#x1F5BC; Ler de uma imagem
       <input type="file" accept="image/*" style="display:none" onchange="qrlImagem(this)">
