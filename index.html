@@ -211,6 +211,13 @@ select{appearance:none;-webkit-appearance:none}
       <div class="tool-name">Calculadora</div>
       <div class="tool-desc">Operações e %</div>
     </div>
+    <!-- L -->
+    <div class="tool-card" onclick="abrirPdfLeitor()" style="background:linear-gradient(145deg,#DC2626,#991B1B)">
+      <span class="tool-alpha">L</span>
+      <div class="tool-icon">&#x1F4C4;</div>
+      <div class="tool-name">Leitor PDF</div>
+      <div class="tool-desc">Ler documentos</div>
+    </div>
     <!-- Q -->
     <div class="tool-card" onclick="abrirQrLeitor()" style="background:linear-gradient(145deg,#0F766E,#115E59)">
       <span class="tool-alpha">Q</span>
@@ -378,20 +385,26 @@ select{appearance:none;-webkit-appearance:none}
   <div class="page-head">
     <button class="back-btn" onclick="goTo('home')">&#x2190;</button>
     <div class="icon" style="background:linear-gradient(145deg,#DC2626,#991B1B)">&#x1F4C4;</div>
-    <h1 id="pdf-titulo">Documento</h1>
+    <h1 id="pdf-titulo">Leitor PDF</h1>
   </div>
-  <div style="padding:0 16px 16px">
-    <div id="pdf-info" style="font-size:12px;color:var(--text2);margin-bottom:10px;text-align:center"></div>
-    <div id="pdf-loading" style="text-align:center;padding:40px">
-      <div class="spinner" style="margin:0 auto 12px"></div>
-      <div style="color:var(--text2);font-size:14px">Carregando PDF...</div>
+  <div id="pdf-vazio" style="text-align:center;padding:40px 20px">
+    <p style="color:var(--text2);font-size:14px;margin:0 0 18px">Abra um PDF do seu celular. O arquivo fica no aparelho, nao e enviado a lugar nenhum.</p>
+    <button type="button" onclick="pdfEscolherArquivo()" class="btn btn-primary" style="padding:16px 28px;font-size:17px">&#x1F4C2; Escolher PDF</button>
+  </div>
+  <div id="pdf-loading" style="display:none;text-align:center;padding:40px">
+    <div class="spinner" style="margin:0 auto 12px"></div>
+    <div style="color:var(--text2);font-size:14px">Carregando PDF...</div>
+  </div>
+  <div id="pdf-leitor" style="display:none">
+    <div style="position:sticky;top:0;z-index:5;background:var(--bg,#0B1120);display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border)">
+      <button type="button" class="btn btn-sm" onclick="pdfZoom(0.8)" style="padding:8px 12px">&#x2212;</button>
+      <button type="button" class="btn btn-sm" onclick="pdfZoom(1.25)" style="padding:8px 12px">+</button>
+      <button type="button" class="btn btn-sm" onclick="pdfLargura()" style="padding:8px 10px;font-size:12px">Ajustar</button>
+      <span id="pdf-pag-info" style="flex:1;text-align:center;font-size:13px;color:var(--text2)"></span>
+      <button type="button" class="btn btn-sm" onclick="pdfIrPara()" style="padding:8px 12px">Ir</button>
+      <button type="button" class="btn btn-sm" onclick="pdfEscolherArquivo()" style="padding:8px 12px">&#x1F4C2;</button>
     </div>
-    <div id="pdf-canvas-wrap" style="display:none"></div>
-    <div id="pdf-nav" style="display:none;display:flex;justify-content:space-between;align-items:center;padding:12px 0;margin-top:8px">
-      <button type="button" onclick="pdfPagina(-1)" style="background:var(--surface2);border:none;color:var(--text);padding:10px 20px;border-radius:10px;font-size:14px;cursor:pointer">&#x2190; Anterior</button>
-      <span id="pdf-pag-info" style="font-size:13px;color:var(--text2)"></span>
-      <button type="button" onclick="pdfPagina(1)" style="background:var(--surface2);border:none;color:var(--text);padding:10px 20px;border-radius:10px;font-size:14px;cursor:pointer">Próxima &#x2192;</button>
-    </div>
+    <div id="pdf-paginas" style="position:relative;padding:10px 6px 90px"></div>
   </div>
 </div>
 
@@ -2976,54 +2989,156 @@ function veiExcluirVeiculo(){
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js">
-// ===== PDF VIEWER =====
-var pdfDoc=null, pdfPagAtual=1, pdfTotalPags=0;
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+// ===== PDF VIEWER (pdf.js 3.11.174) - rolagem continua, zoom, lembra a pagina =====
+var pdfDoc=null,pdfTotalPags=0,pdfPagAtual=1,pdfMul=1,pdfEscalaAtual=1,pdfChave='',pdfObs=null,pdfRend={},pdfGen=0,pdfWorkerOk=false,pdfScrollT=null;
 
-function pdfAbrirBlob(blob, nome){
-  goTo('pdf');
-  document.getElementById('pdf-titulo').textContent = nome.replace('.pdf','').substring(0,25);
-  document.getElementById('pdf-loading').style.display='block';
-  document.getElementById('pdf-canvas-wrap').style.display='none';
-  document.getElementById('pdf-nav').style.display='none';
-  var url = URL.createObjectURL(blob);
+function pdfConfigWorker(){
+  if(pdfWorkerOk)return;pdfWorkerOk=true;
   pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  pdfjsLib.getDocument(url).promise.then(function(doc){
-    pdfDoc=doc;
-    pdfTotalPags=doc.numPages;
-    pdfPagAtual=1;
-    document.getElementById('pdf-loading').style.display='none';
-    document.getElementById('pdf-canvas-wrap').style.display='block';
-    if(pdfTotalPags>1) document.getElementById('pdf-nav').style.display='flex';
-    pdfRenderPag(1);
-  }).catch(function(){
-    document.getElementById('pdf-loading').innerHTML='<div style="color:#f87171;padding:20px">Erro ao abrir o PDF</div>';
+}
+function pdfMostrar(qual){
+  ['pdf-vazio','pdf-loading','pdf-leitor'].forEach(function(id){
+    document.getElementById(id).style.display=(id===qual)?'block':'none';
   });
 }
-
-function pdfRenderPag(n){
-  document.getElementById('pdf-info').textContent='Página '+n+' de '+pdfTotalPags;
-  document.getElementById('pdf-pag-info').textContent=n+' / '+pdfTotalPags;
+function abrirPdfLeitor(){
+  goTo('pdf');
+  if(!pdfDoc)pdfMostrar('pdf-vazio');
+  pdfEscolherArquivo();
+}
+function pdfAbrirBlob(blob,nome){
+  blob.arrayBuffer().then(function(buf){pdfAbrirBuffer(buf,nome||'documento.pdf',blob.size);})
+    .catch(function(){toast('Nao consegui ler o arquivo',3000);});
+}
+function pdfAbrirBuffer(buf,nome,tam){
+  if(typeof pdfjsLib==='undefined'){toast('Leitor ainda carregando, tente de novo',3000);return;}
+  pdfConfigWorker();
+  goTo('pdf');
+  document.getElementById('pdf-titulo').textContent=nome.replace(/\.pdf$/i,'').substring(0,25);
+  pdfMostrar('pdf-loading');
+  pdfChave='ooh_pdf_'+nome+'_'+(tam||buf.byteLength);
+  var task=pdfjsLib.getDocument({data:buf});
+  task.onPassword=function(upd,motivo){
+    var senha=prompt(motivo===2?'Senha incorreta. Tente de novo:':'Este PDF e protegido. Digite a senha:');
+    if(senha===null){task.destroy();pdfErro('PDF protegido: senha nao informada');return;}
+    upd(senha);
+  };
+  task.promise.then(function(doc){
+    pdfDoc=doc;pdfTotalPags=doc.numPages;pdfMul=1;
+    var salva=parseInt(localStorage.getItem(pdfChave),10);
+    pdfPagAtual=(salva>=1&&salva<=pdfTotalPags)?salva:1;
+    pdfMostrar('pdf-leitor');
+    pdfMontar(pdfPagAtual);
+  }).catch(function(){pdfErro('Erro ao abrir o PDF (corrompido ou protegido)');});
+}
+function pdfErro(msg){
+  pdfMostrar(pdfDoc?'pdf-leitor':'pdf-vazio');
+  toast(msg,4000);
+}
+// cria o "esqueleto" de todas as paginas e desenha so as que estao perto da tela
+function pdfMontar(alvo){
+  if(!pdfDoc)return;
+  var gen=++pdfGen;
+  pdfDoc.getPage(1).then(function(p1){
+    if(gen!==pdfGen)return;
+    var cont=document.getElementById('pdf-paginas');
+    var larg=(cont.clientWidth||320)-12;
+    var vp1=p1.getViewport({scale:1});
+    pdfEscalaAtual=(larg/vp1.width)*pdfMul;
+    var w=vp1.width*pdfEscalaAtual,h=vp1.height*pdfEscalaAtual;
+    if(pdfObs)pdfObs.disconnect();
+    pdfRend={};
+    cont.innerHTML='';
+    var tela=document.getElementById('screen-pdf');
+    pdfObs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        var n=parseInt(e.target.getAttribute('data-n'),10);
+        if(e.isIntersecting)pdfDesenhar(n,gen);else pdfLiberar(n);
+      });
+    },{root:tela,rootMargin:'900px 0px'});
+    for(var i=1;i<=pdfTotalPags;i++){
+      var d=document.createElement('div');
+      d.id='pdf-pg-'+i;d.setAttribute('data-n',i);
+      d.style.cssText='width:'+w+'px;height:'+h+'px;margin:0 auto 10px;background:#fff;border-radius:4px;overflow:hidden;position:relative';
+      cont.appendChild(d);pdfObs.observe(d);
+    }
+    pdfIrPagina(alvo||1);
+    pdfInfo();
+  });
+}
+function pdfDesenhar(n,gen){
+  if(gen!==pdfGen||pdfRend[n])return;
+  pdfRend[n]=1;
   pdfDoc.getPage(n).then(function(page){
-    var wrap=document.getElementById('pdf-canvas-wrap');
-    wrap.innerHTML='';
-    var canvas=document.createElement('canvas');
-    canvas.style.width='100%';
-    canvas.style.borderRadius='8px';
-    wrap.appendChild(canvas);
-    var vp=page.getViewport({scale:1.5});
-    canvas.width=vp.width;
-    canvas.height=vp.height;
-    page.render({canvasContext:canvas.getContext('2d'),viewport:vp});
-  });
+    var dpr=Math.min(window.devicePixelRatio||1,2);
+    var vp=page.getViewport({scale:pdfEscalaAtual*dpr});
+    var c=document.createElement('canvas');
+    c.width=vp.width;c.height=vp.height;
+    c.style.cssText='width:100%;height:100%;display:block';
+    return page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise.then(function(){
+      var d=document.getElementById('pdf-pg-'+n);
+      if(gen!==pdfGen||!pdfRend[n]||!d)return;
+      d.style.width=(vp.width/dpr)+'px';d.style.height=(vp.height/dpr)+'px';
+      d.innerHTML='';d.appendChild(c);
+    });
+  }).catch(function(){delete pdfRend[n];});
 }
-
-function pdfPagina(delta){
-  var nova=pdfPagAtual+delta;
-  if(nova<1||nova>pdfTotalPags) return;
-  pdfPagAtual=nova;
-  pdfRenderPag(nova);
-  document.getElementById('screen-pdf').scrollTop=0;
+function pdfLiberar(n){
+  if(!pdfRend[n])return;
+  delete pdfRend[n];
+  var d=document.getElementById('pdf-pg-'+n);if(d)d.innerHTML='';
+}
+function pdfIrPagina(n){
+  n=Math.max(1,Math.min(pdfTotalPags,n));
+  var el=document.getElementById('pdf-pg-'+n),tela=document.getElementById('screen-pdf');
+  if(!el)return;
+  tela.scrollTop+=el.getBoundingClientRect().top-tela.getBoundingClientRect().top-56;
+  pdfPagAtual=n;pdfInfo();
+}
+function pdfInfo(){
+  var el=document.getElementById('pdf-pag-info');
+  if(el)el.textContent=pdfPagAtual+' / '+pdfTotalPags+' · '+Math.round(pdfMul*100)+'%';
+}
+function pdfPaginaVisivel(){
+  var tela=document.getElementById('screen-pdf'),topo=tela.getBoundingClientRect().top+90,atual=1;
+  var els=document.getElementById('pdf-paginas').children;
+  for(var i=0;i<els.length;i++){
+    if(els[i].getBoundingClientRect().top<=topo)atual=i+1;else break;
+  }
+  return atual;
+}
+document.addEventListener('DOMContentLoaded',function(){
+  var tela=document.getElementById('screen-pdf');
+  if(!tela)return;
+  tela.addEventListener('scroll',function(){
+    if(pdfScrollT)return;
+    pdfScrollT=setTimeout(function(){
+      pdfScrollT=null;
+      if(!pdfDoc)return;
+      var n=pdfPaginaVisivel();
+      if(n!==pdfPagAtual){
+        pdfPagAtual=n;pdfInfo();
+        try{localStorage.setItem(pdfChave,String(n));}catch(e){}
+      }
+    },150);
+  });
+});
+function pdfZoom(f){
+  if(!pdfDoc)return;
+  pdfMul=Math.max(0.5,Math.min(4,pdfMul*f));
+  pdfMontar(pdfPagAtual);
+}
+function pdfLargura(){
+  if(!pdfDoc)return;
+  pdfMul=1;pdfMontar(pdfPagAtual);
+}
+function pdfIrPara(){
+  if(!pdfDoc)return;
+  var r=prompt('Ir para a pagina (1 a '+pdfTotalPags+'):',pdfPagAtual);
+  var n=parseInt(r,10);
+  if(n>=1&&n<=pdfTotalPags)pdfIrPagina(n);
 }
 
 // Verifica PDF compartilhado ao abrir o app
