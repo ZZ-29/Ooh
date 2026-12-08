@@ -3118,10 +3118,8 @@ document.addEventListener('DOMContentLoaded',function(){
       pdfScrollT=null;
       if(!pdfDoc)return;
       var n=pdfPaginaVisivel();
-      if(n!==pdfPagAtual){
-        pdfPagAtual=n;pdfInfo();
-        try{localStorage.setItem(pdfChave,String(n));}catch(e){}
-      }
+      if(n!==pdfPagAtual){pdfPagAtual=n;pdfInfo();}
+      try{localStorage.setItem(pdfChave,String(n));}catch(e){}
     },150);
   });
 });
