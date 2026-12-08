@@ -32,3 +32,6 @@ self.addEventListener('install', function(event){
 self.addEventListener('activate', function(event){
   event.waitUntil(self.clients.claim());
 });
+
+// Necessario para o Chrome oferecer a instalacao do app (repassa tudo para a rede)
+self.addEventListener('fetch', function(event){});

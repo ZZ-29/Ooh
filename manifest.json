@@ -1,0 +1,27 @@
+{
+  "name": "Ooh! - Praticidade em suas maos",
+  "short_name": "Ooh!",
+  "description": "Caixa de ferramentas do dia a dia: leitor de PDF, QR, timer, agenda e mais.",
+  "start_url": "/Ooh/",
+  "scope": "/Ooh/",
+  "id": "/Ooh/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B1120",
+  "theme_color": "#0B1120",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
