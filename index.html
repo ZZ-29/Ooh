@@ -2075,35 +2075,87 @@ window.addEventListener('pageshow', checarLembretes);
 
 
 // ===== LEITOR QR (abre sozinho) =====
-var qrlScanner=null,qrlLendo=false;
+var qrlScanner=null,qrlLendo=false,qrlStream=null,qrlTimer=null;
 function abrirQrLeitor(){
   goTo('qrler');
   qrlIniciar();
 }
+function qrlStatus(t){var e=document.getElementById('qrl-status');if(e)e.textContent=t;}
 function qrlIniciar(){
-  if(typeof Html5Qrcode==='undefined'){toast('Leitor ainda carregando, tente de novo',3000);return;}
   qrlParar();
   document.getElementById('qrl-result').style.display='none';
   document.getElementById('qrl-acoes').style.display='none';
-  document.getElementById('qrl-status').textContent='Aponte a camera para o QR ou codigo de barras';
+  qrlStatus('Aponte a camera para o QR ou codigo de barras');
   qrlLendo=true;
+  if('BarcodeDetector' in window&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+    qrlNativo();
+  }else{
+    qrlBiblioteca();
+  }
+}
+// Caminho 1: leitor nativo do Chrome (BarcodeDetector) lendo o video inteiro em alta resolucao
+function qrlNativo(){
+  var todos=['qr_code','code_128','ean_13','ean_8','upc_a','code_39','itf'];
+  var pronto=(BarcodeDetector.getSupportedFormats?BarcodeDetector.getSupportedFormats():Promise.resolve(todos));
+  pronto.then(function(sup){
+    var f=todos.filter(function(x){return sup.indexOf(x)>=0;});
+    if(!f.length)f=['qr_code'];
+    var det=new BarcodeDetector({formats:f});
+    return navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false
+    }).then(function(stream){
+      if(!qrlLendo){stream.getTracks().forEach(function(t){t.stop();});return;}
+      qrlStream=stream;
+      try{stream.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){});}catch(e){}
+      var box=document.getElementById('qrl-reader');
+      box.innerHTML='';
+      var v=document.createElement('video');
+      v.setAttribute('playsinline','');v.muted=true;v.autoplay=true;
+      v.style.cssText='width:100%;display:block;max-height:60vh;object-fit:cover';
+      v.srcObject=stream;
+      box.appendChild(v);
+      v.play().catch(function(){});
+      qrlStatus('Aponte a camera para o QR ou codigo de barras');
+      function ciclo(){
+        if(!qrlLendo||qrlStream!==stream)return;
+        if(v.readyState>=2){
+          det.detect(v).then(function(c){
+            if(!qrlLendo)return;
+            if(c.length&&c[0].rawValue){qrlLendo=false;qrlParar();qrlResultado(c[0].rawValue);}
+            else qrlTimer=setTimeout(ciclo,120);
+          }).catch(function(){qrlTimer=setTimeout(ciclo,250);});
+        }else qrlTimer=setTimeout(ciclo,120);
+      }
+      ciclo();
+    });
+  }).catch(function(e){
+    qrlParar();
+    qrlStatus('Camera indisponivel ('+((e&&e.name)||'erro')+'). Permita a camera para o Ooh! ou use Ler de uma imagem.');
+  });
+}
+// Caminho 2: biblioteca html5-qrcode (quando o navegador nao tem leitor nativo), lendo o quadro inteiro
+function qrlBiblioteca(){
+  if(typeof Html5Qrcode==='undefined'){toast('Leitor ainda carregando, tente de novo',3000);return;}
   var F=Html5QrcodeSupportedFormats;
   qrlScanner=new Html5Qrcode('qrl-reader');
   qrlScanner.start({facingMode:'environment'},
-    {fps:10,qrbox:{width:250,height:250},formatsToSupport:[F.QR_CODE,F.EAN_13,F.EAN_8,F.CODE_128,F.CODE_39,F.UPC_A,F.ITF]},
+    {fps:12,formatsToSupport:[F.QR_CODE,F.EAN_13,F.EAN_8,F.CODE_128,F.CODE_39,F.UPC_A,F.ITF]},
     function(txt){
       if(!qrlLendo)return;
       qrlLendo=false;
       qrlParar();
       qrlResultado(txt);
     },function(){})
-    .catch(function(){
+    .catch(function(e){
       qrlLendo=false;
-      document.getElementById('qrl-status').textContent='Camera indisponivel. Permita o uso da camera ou leia de uma imagem.';
+      qrlStatus('Camera indisponivel. Permita o uso da camera ou leia de uma imagem.');
     });
 }
 function qrlParar(){
   qrlLendo=false;
+  if(qrlTimer){clearTimeout(qrlTimer);qrlTimer=null;}
+  if(qrlStream){qrlStream.getTracks().forEach(function(t){t.stop();});qrlStream=null;
+    var box=document.getElementById('qrl-reader');if(box)box.innerHTML='';}
   var sc=qrlScanner;qrlScanner=null;
   if(sc){
     sc.stop().then(function(){try{sc.clear();}catch(e){}}).catch(function(){});
