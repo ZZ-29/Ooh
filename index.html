@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://cdnjs.cloudflare.com https://unpkg.com https://api.qrserver.com https://geocoding-api.open-meteo.com https://api.open-meteo.com https://api.mymemory.translated.net https://www.gstatic.com; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://unpkg.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://api.qrserver.com; connect-src 'self' https://geocoding-api.open-meteo.com https://api.open-meteo.com https://api.mymemory.translated.net https://firestore.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com https://www.googleapis.com; worker-src 'self' blob:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://cdnjs.cloudflare.com https://unpkg.com https://api.qrserver.com https://geocoding-api.open-meteo.com https://api.open-meteo.com https://marine-api.open-meteo.com https://api.mymemory.translated.net https://www.gstatic.com; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://unpkg.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://api.qrserver.com; connect-src 'self' https://geocoding-api.open-meteo.com https://api.open-meteo.com https://marine-api.open-meteo.com https://api.mymemory.translated.net https://firestore.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com https://www.googleapis.com; worker-src 'self' blob:;">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -653,6 +653,9 @@ select{appearance:none;-webkit-appearance:none}
     </div>
     <!-- Detalhes -->
     <div style="display:flex;justify-content:center;gap:8px;padding:0 12px 16px;flex-wrap:wrap" id="tempo-detalhes"></div>
+    <!-- Lua e mare -->
+    <div id="tempo-lua" style="margin:0 12px 12px"></div>
+    <div id="tempo-mare" style="margin:0 12px 12px"></div>
     <!-- Previsão 7 dias -->
     <div style="padding:0 12px 24px">
       <div style="font-size:11px;color:var(--text2);font-weight:700;margin-bottom:10px;letter-spacing:.5px">PRÓXIMOS 7 DIAS</div>
@@ -2607,7 +2610,122 @@ function wttrToWmo(c){
   var m={113:0,116:2,119:3,122:3,143:45,176:80,200:95,248:45,260:48,263:51,266:53,293:61,296:63,299:65,353:80,356:81,359:82,386:95,389:96};
   return m[c]||0;
 }
+// ===== LUA (formulas de J. Meeus, termos principais) =====
+function luaElongacao(ms){
+  var T=(ms/86400000+2440587.5+69/86400-2451545)/36525,r=Math.PI/180;
+  var Lp=218.3164477+481267.88123421*T,D=(297.8501921+445267.1114034*T)*r,
+      M=(357.5291092+35999.0502909*T)*r,Mp=(134.9633964+477198.8675055*T)*r,F=(93.2720950+483202.0175233*T)*r;
+  var s=Math.sin;
+  var lua=Lp+6.288774*s(Mp)+1.274027*s(2*D-Mp)+0.658314*s(2*D)+0.213618*s(2*Mp)-0.185116*s(M)-0.114332*s(2*F)
+    +0.058793*s(2*D-2*Mp)+0.057066*s(2*D-M-Mp)+0.053322*s(2*D+Mp)+0.045758*s(2*D-M)-0.040923*s(M-Mp)
+    -0.034720*s(D)-0.030383*s(M+Mp)+0.015327*s(2*D-2*F)-0.012528*s(Mp+2*F)+0.010980*s(Mp-2*F)+0.010675*s(4*D-Mp)+0.010034*s(3*Mp);
+  var sol=280.46646+36000.76983*T+(1.914602-0.004817*T)*s(M)+0.019993*s(2*M)+0.000289*s(3*M)-0.0057;
+  return ((lua-sol)%360+360)%360;
+}
+// proximas fases principais a partir de "de" (ms): 0 nova, 1 crescente, 2 cheia, 3 minguante
+function luaProximas(de,qtd){
+  var out=[],passo=6*3600000,t=de,ant=Math.floor(luaElongacao(t)/90);
+  while(out.length<qtd){
+    var q=Math.floor(luaElongacao(t+passo)/90);
+    if(q!==ant){
+      var a=t,b=t+passo;
+      for(var i=0;i<30;i++){var m=(a+b)/2;if(Math.floor(luaElongacao(m)/90)===ant)a=m;else b=m;}
+      out.push({fase:q,ms:b});ant=q;
+    }
+    t+=passo;
+  }
+  return out;
+}
+
+function luaRender(lat){
+  var el=document.getElementById('tempo-lua');if(!el)return;
+  var agora=Date.now(),e=luaElongacao(agora);
+  var ilum=Math.round((1-Math.cos(e*Math.PI/180))/2*100);
+  var nomes=['Lua Nova','Quarto Crescente','Lua Cheia','Quarto Minguante'];
+  // desenhos vistos do hemisferio sul (espelhados em relacao ao norte)
+  var sul=!(lat>0);
+  var ic=sul?['\uD83C\uDF11','\uD83C\uDF18','\uD83C\uDF17','\uD83C\uDF16','\uD83C\uDF15','\uD83C\uDF14','\uD83C\uDF13','\uD83C\uDF12']
+            :['\uD83C\uDF11','\uD83C\uDF12','\uD83C\uDF13','\uD83C\uDF14','\uD83C\uDF15','\uD83C\uDF16','\uD83C\uDF17','\uD83C\uDF18'];
+  var hoje=new Date().toDateString();
+  var perto=luaProximas(agora-86400000,2).filter(function(p){return new Date(p.ms).toDateString()===hoje;})[0];
+  var nome,idx;
+  if(perto){nome=nomes[perto.fase];idx=perto.fase*2;}
+  else{
+    var q=Math.floor(e/90);
+    nome=['Crescente','Crescente Gibosa','Minguante Gibosa','Minguante'][q];idx=q*2+1;
+  }
+  var prox=luaProximas(agora,4).map(function(p){
+    var d=new Date(p.ms);
+    return '<div style="flex:1;text-align:center"><div style="font-size:22px">'+ic[p.fase*2]+'</div>'+
+      '<div style="font-size:10px;color:var(--text2)">'+nomes[p.fase].replace('Quarto ','Q. ').replace('Lua ','')+'</div>'+
+      '<div style="font-size:12px;color:#fff;font-weight:700">'+d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+'</div>'+
+      '<div style="font-size:10px;color:var(--text2)">'+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'</div></div>';
+  }).join('');
+  el.innerHTML='<div style="background:var(--surface2);border-radius:14px;padding:14px">'+
+    '<div style="font-size:11px;color:var(--text2);font-weight:700;letter-spacing:.5px;margin-bottom:8px">FASE DA LUA</div>'+
+    '<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><div style="font-size:48px;line-height:1">'+ic[idx]+'</div>'+
+    '<div><div style="font-size:17px;font-weight:800;color:#fff">'+nome+'</div><div style="font-size:12px;color:var(--text2)">'+ilum+'% iluminada</div></div></div>'+
+    '<div style="display:flex;gap:4px">'+prox+'</div></div>';
+}
+
+// ===== MARE (estimativa de modelo - Open-Meteo Marine / MeteoFrance-Copernicus) =====
+var mareSeq=0;
+function mareExtremos(tempos,alt){
+  var out=[];
+  for(var i=1;i<alt.length-1;i++){
+    var a=alt[i-1],b=alt[i],c=alt[i+1];
+    if(a===null||b===null||c===null)continue;
+    var alta=b>a&&b>=c,baixa=b<a&&b<=c;
+    if(!alta&&!baixa)continue;
+    var den=a-2*b+c,desl=den?0.5*(a-c)/den:0;   // ajuste por parabola entre as horas
+    out.push({ms:new Date(tempos[i]*1000).getTime()+desl*3600000,h:b-0.25*(a-c)*desl,alta:alta});
+  }
+  return out;
+}
+function mareRender(lat,lon){
+  var el=document.getElementById('tempo-mare');if(!el)return;
+  var seq=++mareSeq;
+  el.innerHTML='';
+  fetch('https://marine-api.open-meteo.com/v1/marine?latitude='+encodeURIComponent(lat)+'&longitude='+encodeURIComponent(lon)+
+        '&hourly=sea_level_height_msl&timezone=auto&timeformat=unixtime&past_days=1&forecast_days=4')
+    .then(function(r){if(!r.ok)throw 0;return r.json();})
+    .then(function(d){
+      if(seq!==mareSeq)return;
+      var h=d.hourly||{},alt=h.sea_level_height_msl||[];
+      if(!alt.some(function(v){return v!==null;}))return;   // cidade sem mar: nao mostra
+      var off=d.utc_offset_seconds||0;
+      function diaLocal(ms){return new Date(ms+off*1000).toISOString().slice(0,10);}
+      function horaLocal(ms){return new Date(ms+off*1000+30000).toISOString().slice(11,16);}
+      var hoje=diaLocal(Date.now()),dias={},ordem=[];
+      mareExtremos(h.time,alt).forEach(function(x){
+        var k=diaLocal(x.ms);
+        if(k<hoje)return;
+        if(!dias[k]){dias[k]=[];ordem.push(k);}
+        dias[k].push(x);
+      });
+      var linhas=ordem.slice(0,3).map(function(k,n){
+        var rot=n===0&&k===hoje?'Hoje':k.slice(8,10)+'/'+k.slice(5,7);
+        return '<div style="margin-bottom:10px"><div style="font-size:12px;color:#7DD3FC;font-weight:700;margin-bottom:4px">'+rot+'</div>'+
+          '<div style="display:flex;flex-wrap:wrap;gap:6px">'+dias[k].map(function(x){
+            return '<div style="background:rgba(125,211,252,.10);border-radius:8px;padding:6px 10px;font-size:13px;color:#fff">'+
+              (x.alta?'\u25B2 Alta ':'\u25BC Baixa ')+'<b>'+horaLocal(x.ms)+'</b> <span style="color:var(--text2);font-size:11px">'+
+              (x.h>=0?'+':'')+x.h.toFixed(2).replace('.',',')+' m</span></div>';
+          }).join('')+'</div></div>';
+      }).join('');
+      if(!linhas)return;
+      el.innerHTML='<div style="background:var(--surface2);border-radius:14px;padding:14px">'+
+        '<div style="font-size:11px;color:var(--text2);font-weight:700;letter-spacing:.5px;margin-bottom:10px">MAR\u00C9 (ESTIMATIVA)</div>'+linhas+
+        '<div style="font-size:11px;color:#FCD34D;line-height:1.5">Estimativa de modelo, com precis\u00e3o limitada no litoral. N\u00e3o serve para navega\u00e7\u00e3o. A refer\u00eancia oficial \u00e9 a T\u00e1bua de Mar\u00e9s da Marinha do Brasil. Altura em rela\u00e7\u00e3o ao n\u00edvel m\u00e9dio do mar.</div>'+
+        '<div style="font-size:10px;color:var(--text2);margin-top:6px">Dados: <a href="https://open-meteo.com/" target="_blank" rel="noopener" style="color:#7DD3FC">Open-Meteo.com</a> / M\u00e9t\u00e9o-France, Copernicus Marine (CC BY 4.0)</div></div>';
+    })
+    .catch(function(){
+      if(seq===mareSeq)el.innerHTML='<div style="font-size:12px;color:var(--text2);text-align:center">Mar\u00e9 indispon\u00edvel agora</div>';
+    });
+}
+
 function buscarTempoCoords(lat,lon,nomeCidade){
+  try{luaRender(lat);}catch(e){}
+  try{mareRender(lat,lon);}catch(e){}
   toast('🌐 Buscando clima...',3000);
   var ctrl=new AbortController();
   var timer=setTimeout(function(){ctrl.abort();},12000);
