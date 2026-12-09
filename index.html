@@ -2306,7 +2306,7 @@ function rodarTimer(id){
     renderTimersLista();
     if(t.restante<=0){
       clearInterval(interval);
-      dispararTimerAlarme(t.label+' pronto!');
+      dispararTimerAlarme(t.label+' pronto!');salvarTimers();
       setTimeout(function(){removerTimer(id);},5000);
     }
   },250);
