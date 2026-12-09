@@ -682,6 +682,8 @@ select{appearance:none;-webkit-appearance:none}
 
 <!-- TIMER -->
   <div class="pane active" id="pane-timer">
+    <!-- Timers em andamento -->
+    <div style="padding:0 16px"><div id="timers-lista"></div></div>
     <!-- Assistente Culinario -->
     <div style="padding:0 16px 4px">
       <div style="font-size:12px;color:var(--text2);margin-bottom:10px;font-weight:700">ASSISTENTE DE COZINHA</div>
@@ -723,8 +725,6 @@ select{appearance:none;-webkit-appearance:none}
     </div>
     <!-- Multiplos timers ativos -->
     <div style="padding:0 16px">
-      <div style="font-size:12px;color:var(--text2);margin-bottom:8px;font-weight:700">TIMERS ATIVOS</div>
-      <div id="timers-lista"></div>
       <button class="btn btn-ghost btn-sm" style="width:100%;margin-top:4px" onclick="adicionarTimer()">+ Adicionar outro timer</button>
     </div>
   </div>
@@ -1988,9 +1988,11 @@ function lembBip(){
     });
   }catch(e){}
 }
-var _alarmeInt=null;
+var _alarmeInt=null,_alarmeMsg='';
 function alarmeSonoro(titulo,msg){
+  if(_alarmeInt&&_alarmeMsg)msg=_alarmeMsg+' + '+msg;
   alarmePararSom();
+  _alarmeMsg=msg;
   var ov=document.getElementById('alarme-overlay');
   if(!ov){
     ov=document.createElement('div');ov.id='alarme-overlay';
@@ -2283,27 +2285,48 @@ function adicionarTimer(){
   var s=parseInt(document.getElementById('timer-seg').value)||0;
   var total=(m*60)+s;
   if(total<=0){toast('Defina um tempo');return;}
-  var id=Date.now();
+  criarTimer(total,'Timer '+(timerMultiplos.length+1));
+  toast('Timer adicionado!');
+}
+function criarTimer(total,label){
+  if(total<=0)return;
   oohAudio();pedirNotifSeNecessario();
-  timerMultiplos.push({id:id,total:total,restante:total,fim:Date.now()+total*1000,rodando:true,label:'Timer '+(timerMultiplos.length+1)});
+  var t={id:Date.now()+Math.floor(Math.random()*1000),total:total,restante:total,fim:Date.now()+total*1000,rodando:true,label:label};
+  timerMultiplos.push(t);
+  salvarTimers();
+  rodarTimer(t.id);
+  telaLigadaPedir();
+  renderTimersLista();
+}
+function rodarTimer(id){
   var interval=setInterval(function(){
     var t=timerMultiplos.find(function(x){return x.id===id;});
     if(!t){clearInterval(interval);return;}
-    if(!t.rodando)return;
     t.restante=Math.max(0,Math.ceil((t.fim-Date.now())/1000));
     renderTimersLista();
     if(t.restante<=0){
       clearInterval(interval);
-      dispararTimerAlarme(t.label+' concluido!');
-      setTimeout(function(){
-        timerMultiplos=timerMultiplos.filter(function(x){return x.id!==id;});
-        renderTimersLista();
-      },5000);
+      dispararTimerAlarme(t.label+' pronto!');
+      setTimeout(function(){removerTimer(id);},5000);
     }
   },250);
-  renderTimersLista();
-  toast('Timer adicionado!');
 }
+function salvarTimers(){
+  try{localStorage.setItem('ooh_timers',JSON.stringify(timerMultiplos.filter(function(t){return t.fim>Date.now();})));}catch(e){}
+}
+// se o Android encerrar o app, os timers das receitas voltam ao reabrir
+window.addEventListener('load',function(){
+  var salvos=[];
+  try{salvos=JSON.parse(localStorage.getItem('ooh_timers')||'[]');}catch(e){}
+  var agora=Date.now(),atrasados=[];
+  salvos.forEach(function(t){
+    if(t.fim>agora){timerMultiplos.push(t);rodarTimer(t.id);}
+    else if(agora-t.fim<7200000)atrasados.push(t.label);
+  });
+  salvarTimers();
+  renderTimersLista();
+  if(atrasados.length)dispararTimerAlarme(atrasados.join(', ')+' ja terminou!');
+});
 
 function renderTimersLista(){
   var lista=document.getElementById('timers-lista');
@@ -2315,7 +2338,7 @@ function renderTimersLista(){
     return '<div style="display:flex;align-items:center;gap:10px;background:var(--surface2);border-radius:10px;padding:12px;margin-bottom:8px;border:1px solid '+(done?'var(--success)':'var(--border)')+'">'+
       '<div style="font-family:monospace;font-size:22px;font-weight:700;color:'+(done?'#10B981':t.restante<=10?'#EF4444':'#fff')+'">'+
       (done?'&#x2705;':String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'))+'</div>'+
-      '<div style="flex:1;font-size:13px;color:var(--text2)">'+t.label+'</div>'+
+      '<div style="flex:1;font-size:13px;color:var(--text2)">'+escHtml(t.label)+'</div>'+
       '<button onclick="removerTimer('+t.id+')" style="background:none;border:none;color:var(--danger);font-size:18px;cursor:pointer">&#x2715;</button>'+
       '</div>';
   }).join('');
@@ -2323,6 +2346,8 @@ function renderTimersLista(){
 
 function removerTimer(id){
   timerMultiplos=timerMultiplos.filter(function(t){return t.id!==id;});
+  salvarTimers();
+  if(!timerMultiplos.length&&!timerRodando)telaLigadaLiberar();
   renderTimersLista();
 }
 
@@ -2337,12 +2362,15 @@ function timerNoRelogio(){
   var sg=parseInt(document.getElementById('timer-seg').value)||0;
   var total=timerRodando?timerSeg:((timerSeg>0)?timerSeg:(m*60+sg));
   if(total<=0){toast('Defina um tempo');return;}
+  relogioTimer(total,'Ooh! Timer');
+}
+function relogioTimer(total,nome){
   if(!/android/i.test(navigator.userAgent)){toast('Timer no relogio so funciona no Android',4000);return;}
   location.href='intent:#Intent;action=android.intent.action.SET_TIMER;'+
     'i.android.intent.extra.alarm.LENGTH='+total+';'+
-    'S.android.intent.extra.alarm.MESSAGE=Ooh! Timer;'+
-    'B.android.intent.extra.alarm.SKIP_UI=true;end';
-  toast('Enviado ao Relogio do celular',4000);
+    'S.android.intent.extra.alarm.MESSAGE='+encodeURIComponent(nome)+';'+
+    'B.android.intent.extra.alarm.SKIP_UI=false;end';
+  toast('Enviado ao Relogio: '+nome,4000);
 }
 
 // CRONOMETRO
@@ -2795,14 +2823,29 @@ function renderCookPresets(){
   var el = document.getElementById('cook-presets');
   if(!el) return;
   var items = cookData[cookCatAtual]||[];
-  el.innerHTML = items.map(function(item){
+  el.innerHTML = items.map(function(item,i){
     var t = item.min>0 ? item.min+'min'+(item.seg>0?' '+item.seg+'s':'') : item.seg+'s';
-    var msg = item.n + ' — ' + t;
-    return '<div class="cook-item" onclick="setTimer('+item.min+','+item.seg+');toast(&quot;'+msg+'&quot;)">' +
-      '<div><div class="cook-nome">'+item.n+'</div><div class="cook-dica">&#x1F4A1; '+item.d+'</div></div>'+
-      '<div class="cook-tempo">'+t+'</div>'+
-      '</div>';
+    return '<div class="cook-item" style="display:block;cursor:default">' +
+      '<div style="display:flex;justify-content:space-between;gap:10px">'+
+        '<div><div class="cook-nome">'+item.n+'</div><div class="cook-dica">&#x1F4A1; '+item.d+'</div></div>'+
+        '<div class="cook-tempo">'+t+'</div>'+
+      '</div>'+
+      '<div style="display:flex;gap:8px;margin-top:10px">'+
+        '<button type="button" class="btn btn-primary btn-sm" style="flex:2" onclick="receitaIniciar('+i+')">&#x25B6; Iniciar timer</button>'+
+        '<button type="button" class="btn btn-ghost btn-sm" style="flex:1" onclick="receitaRelogio('+i+')">&#x23F2; Relogio</button>'+
+      '</div>'+
+    '</div>';
   }).join('');
+}
+function receitaIniciar(i){
+  var item=(cookData[cookCatAtual]||[])[i];if(!item)return;
+  criarTimer(item.min*60+item.seg,item.n);
+  toast('Timer iniciado: '+item.n,3000);
+  var tela=document.getElementById('screen-timer');if(tela)tela.scrollTop=0;
+}
+function receitaRelogio(i){
+  var item=(cookData[cookCatAtual]||[])[i];if(!item)return;
+  relogioTimer(item.min*60+item.seg,item.n);
 }
 
 // ============ VEÍCULOS ============
