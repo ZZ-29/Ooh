@@ -3766,5 +3766,46 @@ function datasImpExcluir(id){
 }
 
 </script>
+<!-- ===== TELA DE INSTALACAO (aberta pelo QR: ?instalar=1) ===== -->
+<script>
+(function(){
+  if(location.search.indexOf('instalar=1')<0)return;
+  var instalado=window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+  if(instalado)return;
+  var pedido=null,ua=navigator.userAgent;
+  var ov=document.createElement('div');
+  ov.id='instalar-overlay';
+  ov.style.cssText='position:fixed;inset:0;z-index:100000;background:#0B1120;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;overflow:auto';
+  var iOS=/iphone|ipad|ipod/i.test(ua);
+  var outro=!iOS&&(/SamsungBrowser|FBAN|FBAV|Instagram|; wv\)|Firefox|EdgA|OPR/.test(ua));
+  var passos=iOS?'No iPhone: abra no <b>Safari</b>, toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.'
+    :outro?'Abra este endereço no <b>Google Chrome</b>:<br><b>zz-29.github.io/Ooh</b>'
+    :'Toque no menu <b>⋮</b> (canto de cima) e depois em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.';
+  ov.innerHTML='<img src="icon-192.png" alt="" style="width:96px;height:96px;border-radius:22px">'+
+    '<div style="font-size:30px;font-weight:900">Instalar o Ooh!</div>'+
+    '<button type="button" id="instalar-botao" style="display:none;padding:18px 44px;border:none;border-radius:16px;background:#10B981;color:#fff;font-size:22px;font-weight:800">Instalar agora</button>'+
+    '<div id="instalar-passos" style="font-size:18px;line-height:1.6;max-width:340px">'+passos+'</div>'+
+    '<div style="font-size:14px;color:#9CA3AF;max-width:340px">Se o Ooh! já está instalado, abra pelo ícone na tela do celular.</div>'+
+    '<button type="button" id="instalar-fechar" style="padding:12px 28px;border-radius:12px;background:transparent;border:1px solid #475569;color:#fff;font-size:16px">Usar sem instalar</button>';
+  document.body.appendChild(ov);
+  var botao=document.getElementById('instalar-botao');
+  window.addEventListener('beforeinstallprompt',function(e){
+    e.preventDefault();pedido=e;botao.style.display='block';
+    document.getElementById('instalar-passos').innerHTML='Toque no botão verde e confirme.';
+  });
+  botao.onclick=function(){
+    if(!pedido)return;
+    pedido.prompt();
+    pedido.userChoice.then(function(r){
+      if(r.outcome==='accepted'){
+        botao.style.display='none';
+        document.getElementById('instalar-passos').innerHTML='Instalado! Abra o Ooh! pelo ícone na tela do celular.';
+      }
+      pedido=null;
+    });
+  };
+  document.getElementById('instalar-fechar').onclick=function(){ov.remove();};
+})();
+</script>
 </body>
 </html>
