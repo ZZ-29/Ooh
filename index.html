@@ -654,6 +654,8 @@ select{appearance:none;-webkit-appearance:none}
     <!-- Detalhes -->
     <div style="display:flex;justify-content:center;gap:8px;padding:0 12px 16px;flex-wrap:wrap" id="tempo-detalhes"></div>
     <!-- Lua e mare -->
+    <div id="tempo-vento" style="margin:0 12px 12px"></div>
+    <div id="tempo-horas" style="margin:0 12px 12px"></div>
     <div id="tempo-lua" style="margin:0 12px 12px"></div>
     <div id="tempo-mare" style="margin:0 12px 12px"></div>
     <!-- Previsão 7 dias -->
@@ -2723,7 +2725,71 @@ function mareRender(lat,lon){
     });
 }
 
+// ===== VENTO E HORA A HORA =====
+var ventoSeq=0;
+var VENTO_SIGLAS=['N','NNE','NE','ENE','L','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
+var VENTO_NOMES=['Norte','Norte-nordeste','Nordeste','Leste-nordeste','Leste','Leste-sudeste','Sudeste','Sul-sudeste',
+  'Sul','Sul-sudoeste','Sudoeste','Oeste-sudoeste','Oeste','Oeste-noroeste','Noroeste','Norte-noroeste'];
+function ventoIdx(g){return Math.round((((g%360)+360)%360)/22.5)%16;}
+// a API informa de onde o vento VEM; a seta aponta para onde ele VAI
+function ventoSeta(g,tam){return '<span style="display:inline-block;font-size:'+tam+'px;line-height:1;transform:rotate('+Math.round(g)+'deg)">↓</span>';}
+function ventoRender(lat,lon){
+  var cv=document.getElementById('tempo-vento'),ch=document.getElementById('tempo-horas');
+  if(!cv||!ch)return;
+  var seq=++ventoSeq;cv.innerHTML='';ch.innerHTML='';
+  fetch('https://api.open-meteo.com/v1/forecast?latitude='+encodeURIComponent(lat)+'&longitude='+encodeURIComponent(lon)+
+    '&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m,wind_direction_10m,wind_gusts_10m'+
+    '&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kn&timezone=auto&timeformat=unixtime&forecast_hours=25')
+  .then(function(r){if(!r.ok)throw 0;return r.json();})
+  .then(function(d){
+    if(seq!==ventoSeq)return;
+    var off=d.utc_offset_seconds||0,h=d.hourly,c=d.current;
+    function hora(t){return new Date((t+off)*1000).toISOString().slice(11,13)+'h';}
+    function n(v){return v===null||v===undefined?'-':Math.round(v);}
+    function kmh(v){return v===null||v===undefined?'-':Math.round(v*1.852);}
+    var caixa='background:var(--surface2);border-radius:14px;padding:14px';
+    var tit='font-size:11px;color:var(--text2);font-weight:700;letter-spacing:.5px;margin-bottom:10px';
+    if(c&&c.wind_direction_10m!==null){
+      var i=ventoIdx(c.wind_direction_10m);
+      cv.innerHTML='<div style="'+caixa+'"><div style="'+tit+'">VENTO AGORA</div>'+
+        '<div style="display:flex;align-items:center;gap:16px">'+
+          '<div style="width:84px;height:84px;border-radius:50%;border:2px solid rgba(125,211,252,.5);position:relative;display:flex;align-items:center;justify-content:center;color:#7DD3FC;flex:none">'+
+            '<span style="position:absolute;top:2px;font-size:10px;color:var(--text2)">N</span><span style="position:absolute;bottom:2px;font-size:10px;color:var(--text2)">S</span>'+
+            '<span style="position:absolute;right:5px;font-size:10px;color:var(--text2)">L</span><span style="position:absolute;left:5px;font-size:10px;color:var(--text2)">O</span>'+
+            ventoSeta(c.wind_direction_10m,40)+'</div>'+
+          '<div><div style="font-size:18px;font-weight:800;color:#fff">Vento '+VENTO_SIGLAS[i]+' ('+Math.round(c.wind_direction_10m)+'°)</div>'+
+            '<div style="font-size:12px;color:var(--text2)">Vem do '+VENTO_NOMES[i]+'</div>'+
+            '<div style="font-size:26px;font-weight:900;color:#fff;margin-top:4px">'+n(c.wind_speed_10m)+' <span style="font-size:13px">nós</span> <span style="font-size:12px;color:var(--text2)">('+kmh(c.wind_speed_10m)+' km/h)</span></div>'+
+            '<div style="font-size:12px;color:#FCD34D">Rajadas até '+n(c.wind_gusts_10m)+' nós ('+kmh(c.wind_gusts_10m)+' km/h)</div></div></div></div>';
+    }
+    var linhas='',agora=Date.now()/1000,q=0;
+    for(var k=0;k<h.time.length&&q<24;k++){
+      if(h.time[k]+3600<=agora)continue;
+      q++;
+      var g=h.wind_direction_10m[k],dia=new Date((h.time[k]+off)*1000).toISOString().slice(0,10);
+      linhas+='<div style="flex:none;width:66px;text-align:center;background:rgba(255,255,255,.05);border-radius:12px;padding:8px 2px">'+
+        '<div style="font-size:12px;font-weight:800;color:#fff">'+hora(h.time[k])+'</div>'+
+        '<div style="font-size:9px;color:var(--text2)">'+dia.slice(8,10)+'/'+dia.slice(5,7)+'</div>'+
+        '<div style="font-size:24px;margin:3px 0">'+tempoIcone(h.weather_code[k])+'</div>'+
+        '<div style="font-size:15px;font-weight:800;color:#fff">'+n(h.temperature_2m[k])+'°</div>'+
+        '<div style="font-size:10px;color:#7DD3FC">💧'+n(h.precipitation_probability[k])+'%</div>'+
+        '<div style="color:#7DD3FC;margin-top:6px">'+(g===null?'-':ventoSeta(g,20))+'</div>'+
+        '<div style="font-size:11px;color:#fff;font-weight:700">'+(g===null?'':VENTO_SIGLAS[ventoIdx(g)])+'</div>'+
+        '<div style="font-size:12px;color:#fff">'+n(h.wind_speed_10m[k])+' nós</div>'+
+        '<div style="font-size:10px;color:#FCD34D">raj '+n(h.wind_gusts_10m[k])+'</div></div>';
+    }
+    ch.innerHTML='<div style="'+caixa+'"><div style="'+tit+'">HORA A HORA (24 HORAS) — arraste para o lado</div>'+
+      '<div style="display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px">'+linhas+'</div>'+
+      '<div style="font-size:11px;color:var(--text2);line-height:1.5;margin-top:8px">A seta mostra para onde o vento sopra; a sigla, de onde ele vem. Vento a 10 m de altura. Previsão de modelo: antes de sair ao mar, confira os avisos de mau tempo da Marinha.</div>'+
+      '<div style="font-size:10px;color:var(--text2);margin-top:4px">Dados: <a href="https://open-meteo.com/" target="_blank" rel="noopener" style="color:#7DD3FC">Open-Meteo.com</a> (CC BY 4.0)</div></div>';
+  })
+  .catch(function(){
+    if(seq===ventoSeq)cv.innerHTML='<div style="font-size:12px;color:var(--text2);text-align:center">Vento e hora a hora indisponíveis agora</div>';
+  });
+}
+
 function buscarTempoCoords(lat,lon,nomeCidade){
+  try{ventoRender(lat,lon);}catch(e){}
   try{luaRender(lat);}catch(e){}
   try{mareRender(lat,lon);}catch(e){}
   toast('🌐 Buscando clima...',3000);
