@@ -747,13 +747,13 @@ select{appearance:none;-webkit-appearance:none}
     <div id="qrl-reader" style="width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:240px"></div>
     <div id="qrl-zoom" style="display:none;background:var(--surface2);border-radius:12px;padding:10px 12px;margin:10px 0 0">
       <div style="display:flex;align-items:center;gap:8px">
-        <button type="button" class="btn btn-sm" style="padding:10px 16px;font-size:20px" onclick="qrlZoomPasso(-1)">&#x2212;</button>
-        <input type="range" id="qrl-zoom-barra" style="flex:1" oninput="qrlZoomAplicar(parseFloat(this.value))">
-        <button type="button" class="btn btn-sm" style="padding:10px 16px;font-size:20px" onclick="qrlZoomPasso(1)">+</button>
+        <button type="button" class="btn btn-sm" style="padding:10px 16px;font-size:20px" onclick="qrlZoomAutoParar();qrlZoomPasso(-1)">&#x2212;</button>
+        <input type="range" id="qrl-zoom-barra" style="flex:1" oninput="qrlZoomAutoParar();qrlZoomAplicar(parseFloat(this.value))">
+        <button type="button" class="btn btn-sm" style="padding:10px 16px;font-size:20px" onclick="qrlZoomAutoParar();qrlZoomPasso(1)">+</button>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px">
         <span id="qrl-zoom-txt" style="font-size:13px;color:var(--text2)">Zoom 1x</span>
-        <span style="font-size:12px;color:var(--text2)">QR pequeno? aumente o zoom</span>
+        <span style="font-size:12px;color:var(--text2)">Zoom automático. Toque em + ou − para fixar</span>
       </div>
     </div>
     <div id="qrl-status" style="text-align:center;color:var(--text2);font-size:14px;margin:12px 0">Aponte a camera para o QR ou codigo de barras</div>
@@ -2163,7 +2163,27 @@ function qrlZoomIniciar(){
     b.value=atual;
     qrlZoomTexto(atual);
     box.style.display='block';
+    qrlZoomAutoIniciar();
   }catch(e){}
+}
+// zoom automatico: enquanto nao ler, alterna 1x, 2x, 3x e 4x (dentro do que a camera permite)
+var qrlZoomTimer=null;
+function qrlZoomAutoIniciar(){
+  qrlZoomAutoParar();
+  if(!qrlZoomCaps)return;
+  var niveis=[1,2,3,4].map(function(n){return Math.max(qrlZoomCaps.min,Math.min(qrlZoomCaps.max,n));})
+    .filter(function(n,i,a){return a.indexOf(n)===i;});
+  if(niveis.length<2)return;
+  var i=0;
+  qrlZoomTimer=setInterval(function(){
+    if(!qrlLendo||!qrlTrilha){qrlZoomAutoParar();return;}
+    i=(i+1)%niveis.length;
+    document.getElementById('qrl-zoom-barra').value=niveis[i];
+    qrlZoomAplicar(niveis[i]);
+  },2500);
+}
+function qrlZoomAutoParar(){
+  if(qrlZoomTimer){clearInterval(qrlZoomTimer);qrlZoomTimer=null;}
 }
 function qrlZoomTexto(v){
   var t=document.getElementById('qrl-zoom-txt');
@@ -2185,7 +2205,7 @@ function qrlZoomPasso(dir){
 function qrlParar(){
   qrlLendo=false;
   var zb=document.getElementById('qrl-zoom');if(zb)zb.style.display='none';
-  qrlTrilha=null;qrlZoomCaps=null;
+  qrlTrilha=null;qrlZoomCaps=null;qrlZoomAutoParar();
   if(qrlTimer){clearTimeout(qrlTimer);qrlTimer=null;}
   if(qrlStream){qrlStream.getTracks().forEach(function(t){t.stop();});qrlStream=null;
     var box=document.getElementById('qrl-reader');if(box)box.innerHTML='';}
