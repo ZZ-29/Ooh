@@ -745,6 +745,17 @@ select{appearance:none;-webkit-appearance:none}
   </div>
   <div style="padding:8px 16px 90px">
     <div id="qrl-reader" style="width:100%;border-radius:14px;overflow:hidden;background:#000;min-height:240px"></div>
+    <div id="qrl-zoom" style="display:none;background:var(--surface2);border-radius:12px;padding:10px 12px;margin:10px 0 0">
+      <div style="display:flex;align-items:center;gap:8px">
+        <button type="button" class="btn btn-sm" style="padding:10px 16px;font-size:20px" onclick="qrlZoomPasso(-1)">&#x2212;</button>
+        <input type="range" id="qrl-zoom-barra" style="flex:1" oninput="qrlZoomAplicar(parseFloat(this.value))">
+        <button type="button" class="btn btn-sm" style="padding:10px 16px;font-size:20px" onclick="qrlZoomPasso(1)">+</button>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px">
+        <span id="qrl-zoom-txt" style="font-size:13px;color:var(--text2)">Zoom 1x</span>
+        <span style="font-size:12px;color:var(--text2)">QR pequeno? aumente o zoom</span>
+      </div>
+    </div>
     <div id="qrl-status" style="text-align:center;color:var(--text2);font-size:14px;margin:12px 0">Aponte a camera para o QR ou codigo de barras</div>
     <div id="qrl-result" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:14px;font-size:14px;color:#fff;word-break:break-all;margin-bottom:10px"></div>
     <div id="qrl-acoes" style="display:none;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
@@ -2122,15 +2133,59 @@ function qrlIniciar(){
       qrlParar();
       qrlResultado(txt);
     },function(){})
-    .then(function(){qrlStatus('Aponte a camera para o QR ou codigo de barras');})
+    .then(function(){qrlStatus('Aponte a camera para o QR ou codigo de barras');setTimeout(qrlZoomIniciar,400);})
     .catch(function(e){
       qrlLendo=false;
       var m=String((e&&(e.name||e.message))||e||'erro').slice(0,90);
       qrlStatus('Camera nao abriu: '+m+'. Use o botao Fotografar o QR abaixo.');
     });
 }
+var qrlTrilha=null,qrlZoomCaps=null;
+function qrlZoomIniciar(){
+  var box=document.getElementById('qrl-zoom');if(!box)return;
+  box.style.display='none';qrlTrilha=null;qrlZoomCaps=null;
+  try{
+    var v=document.querySelector('#qrl-reader video');
+    var tr=v&&v.srcObject&&v.srcObject.getVideoTracks()[0];
+    if(!tr||!tr.getCapabilities)return;
+    qrlTrilha=tr;
+    // mais pixels = QR pequeno fica legivel (o "ideal" nunca faz falhar)
+    try{tr.applyConstraints({width:{ideal:1920},height:{ideal:1080}}).catch(function(){});}catch(e){}
+    var cp=tr.getCapabilities();
+    if(!cp.zoom||!(cp.zoom.max>cp.zoom.min)){
+      qrlStatus('Este celular nao deixa dar zoom pelo app. Aproxime o celular do QR ou use Fotografar o QR (a camera do celular tem zoom).');
+      return;
+    }
+    qrlZoomCaps=cp.zoom;
+    var b=document.getElementById('qrl-zoom-barra');
+    b.min=cp.zoom.min;b.max=cp.zoom.max;b.step=cp.zoom.step||0.1;
+    var atual=(tr.getSettings&&tr.getSettings().zoom)||cp.zoom.min;
+    b.value=atual;
+    qrlZoomTexto(atual);
+    box.style.display='block';
+  }catch(e){}
+}
+function qrlZoomTexto(v){
+  var t=document.getElementById('qrl-zoom-txt');
+  if(t)t.textContent='Zoom '+(Math.round(v*10)/10)+'x';
+}
+function qrlZoomAplicar(v){
+  if(!qrlTrilha||!qrlZoomCaps)return;
+  v=Math.max(qrlZoomCaps.min,Math.min(qrlZoomCaps.max,v));
+  qrlZoomTexto(v);
+  try{qrlTrilha.applyConstraints({advanced:[{zoom:v}]}).catch(function(){});}catch(e){}
+}
+function qrlZoomPasso(dir){
+  if(!qrlZoomCaps)return;
+  var b=document.getElementById('qrl-zoom-barra');
+  var passo=Math.max(qrlZoomCaps.step||0.1,(qrlZoomCaps.max-qrlZoomCaps.min)/8);
+  var v=Math.max(qrlZoomCaps.min,Math.min(qrlZoomCaps.max,parseFloat(b.value)+dir*passo));
+  b.value=v;qrlZoomAplicar(v);
+}
 function qrlParar(){
   qrlLendo=false;
+  var zb=document.getElementById('qrl-zoom');if(zb)zb.style.display='none';
+  qrlTrilha=null;qrlZoomCaps=null;
   if(qrlTimer){clearTimeout(qrlTimer);qrlTimer=null;}
   if(qrlStream){qrlStream.getTracks().forEach(function(t){t.stop();});qrlStream=null;
     var box=document.getElementById('qrl-reader');if(box)box.innerHTML='';}
