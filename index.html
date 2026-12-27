@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://cdnjs.cloudflare.com https://unpkg.com https://api.qrserver.com https://geocoding-api.open-meteo.com https://api.open-meteo.com https://marine-api.open-meteo.com https://api.mymemory.translated.net https://www.gstatic.com; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://unpkg.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://api.qrserver.com; connect-src 'self' https://geocoding-api.open-meteo.com https://api.open-meteo.com https://marine-api.open-meteo.com https://api.mymemory.translated.net https://firestore.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com https://www.googleapis.com; worker-src 'self' blob:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://cdnjs.cloudflare.com https://unpkg.com https://api.qrserver.com https://geocoding-api.open-meteo.com https://api.open-meteo.com https://marine-api.open-meteo.com https://api.mymemory.translated.net https://www.gstatic.com; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://unpkg.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://api.qrserver.com; connect-src 'self' https://geocoding-api.open-meteo.com https://api.open-meteo.com https://marine-api.open-meteo.com https://api.mymemory.translated.net https://firestore.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com https://www.googleapis.com; worker-src 'self' blob:; frame-src 'self' blob: https://embed.windy.com;">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -640,6 +640,15 @@ select{appearance:none;-webkit-appearance:none}
   </div>
 
   <!-- Loading -->
+  <div style="padding:0 16px 8px">
+    <button type="button" class="btn btn-primary" id="vento-mapa-btn" style="width:100%" onclick="ventoMapaAlternar()">&#x1F32C;&#xFE0F; Mapa de ventos do Sul</button>
+    <div id="vento-mapa" style="display:none;margin-top:8px">
+      <div id="vento-mapa-quadro" style="height:65vh;min-height:360px;border-radius:14px;overflow:hidden;background:var(--surface2)"></div>
+      <div style="font-size:11px;color:var(--text2);line-height:1.5;margin-top:6px">Mapa da Windy.com (precisa de internet). Previs&atilde;o de modelo: para navegar, consulte tamb&eacute;m os avisos da Marinha.</div>
+      <button type="button" class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px" onclick="ventoMapaAbrirSite()">Abrir no site da Windy (tela cheia)</button>
+    </div>
+  </div>
+
   <div id="tempo-loading" style="display:none;text-align:center;padding:40px">
     <div class="spinner" style="margin:0 auto 12px"></div>
     <div style="color:var(--text2);font-size:14px">Buscando previsão...</div>
@@ -906,7 +915,32 @@ function escHtml(s){
 }
 
 
+// ===== MAPA DE VENTOS (Windy) - so carrega quando a pessoa toca no botao =====
+var VENTO_SUL={lat:-29.5,lon:-50,zoom:5};
+function ventoMapaAlternar(){
+  var box=document.getElementById('vento-mapa');
+  if(box.style.display!=='none'){ventoMapaFechar();return;}
+  var f=document.createElement('iframe');
+  f.title='Mapa de ventos Windy';
+  f.style.cssText='width:100%;height:100%;border:0';
+  f.src='https://embed.windy.com/embed2.html?lat='+VENTO_SUL.lat+'&lon='+VENTO_SUL.lon+'&zoom='+VENTO_SUL.zoom+
+    '&level=surface&overlay=wind&product=ecmwf&marker=&message=true&calendar=now&type=map&metricWind=kt&metricTemp=%C2%B0C';
+  document.getElementById('vento-mapa-quadro').appendChild(f);
+  box.style.display='block';
+  document.getElementById('vento-mapa-btn').textContent='Fechar o mapa de ventos';
+}
+function ventoMapaFechar(){
+  var box=document.getElementById('vento-mapa');
+  if(!box||box.style.display==='none')return;
+  box.style.display='none';
+  document.getElementById('vento-mapa-quadro').innerHTML='';
+  document.getElementById('vento-mapa-btn').textContent='\uD83C\uDF2C\uFE0F Mapa de ventos do Sul';
+}
+function ventoMapaAbrirSite(){
+  window.open('https://www.windy.com/?wind,'+VENTO_SUL.lat+','+VENTO_SUL.lon+','+VENTO_SUL.zoom,'_blank','noopener');
+}
 function goTo(s){
+  if(s!=='tempo')ventoMapaFechar();
   if(s!=='home')history.pushState({screen:s},'','');
   document.querySelectorAll('.screen').forEach(function(x){x.classList.remove('active');});
   document.querySelectorAll('.nav-btn').forEach(function(x){x.classList.remove('active');});
