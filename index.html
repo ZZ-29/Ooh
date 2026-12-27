@@ -320,6 +320,11 @@ select{appearance:none;-webkit-appearance:none}
     <div id="vei-detalhe-resumo" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>
   </div>
 
+  <!-- Manutenção e vencimentos -->
+  <div style="padding:12px 16px 4px">
+    <div id="vei-manut" style="background:var(--surface);border-radius:14px;padding:14px 16px;border:1px solid var(--border)"></div>
+  </div>
+
   <!-- Formulário de abastecimento -->
   <div style="padding:12px 16px 4px">
     <div style="background:var(--surface);border-radius:14px;padding:14px 16px;border:1px solid var(--border)">
@@ -3143,7 +3148,8 @@ function veiRenderLista(){
       '<div>'+
         '<div style="font-size:17px;font-weight:700;color:var(--text)">'+v.nome+'</div>'+
         '<div style="font-size:13px;color:var(--text2);margin-top:4px">'+combs+'</div>'+
-        '<div style="font-size:12px;color:#10B981;margin-top:6px;font-weight:600">⛽ Toque aqui para abastecer</div>'+
+        '<div style="font-size:12px;color:#10B981;margin-top:6px;font-weight:600">⛽ Toque aqui para abastecer e cuidar</div>'+
+        manAlertas(v.id)+
       '</div>'+
       '<div style="text-align:right">'+
         '<div style="font-size:11px;color:var(--text2)">gasto no mês</div>'+
@@ -3204,6 +3210,8 @@ function veiAbrirDetalhe(id){
   document.getElementById('abast-data').value = hoje.toISOString().split('T')[0];
   veiRenderResumo();
   veiRenderHist();
+  manAberto='';
+  manRender();
   goTo('vei-detalhe');
 }
 
@@ -3212,6 +3220,155 @@ function chip(label,val,cor){
     '<div style="font-size:10px;color:var(--text2);margin-bottom:2px">'+label+'</div>'+
     '<div style="font-size:17px;font-weight:800;color:#fff">'+val+'</div></div>';
 }
+// ===== MANUTENCAO E VENCIMENTOS =====
+// intervalos de REFERENCIA (km, meses) para carro; o manual do veiculo prevalece e tudo pode ser ajustado
+var MAN_ITENS=[
+  {k:'oleo',n:'Troca de \u00f3leo e filtro de \u00f3leo',km:10000,m:12,d:'Uso severo (trajetos curtos, tr\u00e2nsito pesado) pede intervalo menor'},
+  {k:'revisao',n:'Revis\u00e3o geral',km:10000,m:12,d:'Freios, suspens\u00e3o, bateria, luzes, n\u00edveis'},
+  {k:'rodizio',n:'Rod\u00edzio de pneus',km:10000,m:0,d:'Aproveite para olhar o sulco: m\u00ednimo legal 1,6 mm (marca TWI)'},
+  {k:'alinha',n:'Alinhamento e balanceamento',km:10000,m:0,d:'Antes se o volante vibrar, o carro puxar ou bater em buraco'},
+  {k:'far',n:'Filtro de ar',km:20000,m:24,d:''},
+  {k:'fcomb',n:'Filtro de combust\u00edvel',km:10000,m:12,d:'Varia muito entre montadoras'},
+  {k:'freio',n:'Fluido de freio',km:0,m:12,d:'Absorve umidade: vale o tempo, mesmo rodando pouco'},
+  {k:'arref',n:'L\u00edquido de arrefecimento',km:0,m:24,d:'Conferir o n\u00edvel com o motor frio'},
+  {k:'velas',n:'Velas',km:40000,m:0,d:'Velas de ir\u00eddio duram bem mais. N\u00e3o se aplica a diesel'},
+  {k:'correia',n:'Correia dentada',km:50000,m:36,d:'Alguns motores usam corrente: marque "n\u00e3o tenho"'}
+];
+var MAN_VENC=[{k:'lic',n:'Licenciamento'},{k:'seg',n:'Seguro'},{k:'cnh',n:'CNH'}];
+var manAberto='';
+function manLer(id){
+  var d;try{d=JSON.parse(localStorage.getItem('vei_manut_'+id)||'{}');}catch(e){d={};}
+  d.itens=d.itens||{};d.venc=d.venc||{};d.hist=d.hist||[];return d;
+}
+function manGravar(id,d){localStorage.setItem('vei_manut_'+id,JSON.stringify(d));}
+function manHoje(){var h=new Date();return h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0')+'-'+String(h.getDate()).padStart(2,'0');}
+function manBr(iso){return iso?iso.split('-').reverse().join('/'):'';}
+function manSomaMeses(iso,m){
+  var d=new Date(iso+'T12:00:00'),dia=d.getDate();
+  d.setDate(1);d.setMonth(d.getMonth()+m);
+  d.setDate(Math.min(dia,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()));
+  return d;
+}
+function manDias(data){return Math.ceil((data-new Date(manHoje()+'T12:00:00'))/86400000);}
+function manKmAtual(id,d){
+  var v=[d.km||0];
+  veiGetLogs(id).forEach(function(r){if(r.km>0)v.push(r.km);});
+  d.hist.forEach(function(r){if(r.km>0)v.push(r.km);});
+  return Math.max.apply(null,v);
+}
+// nivel: 3 vencido, 2 perto, 1 em dia, 0 sem registro, -1 nao tem
+function manStatus(item,d,kmAtual){
+  var r=d.itens[item.k]||{};
+  if(r.off)return {nivel:-1,txt:'N\u00e3o tenho'};
+  var ikm=r.intKm!==undefined?r.intKm:item.km,im=r.intM!==undefined?r.intM:item.m;
+  if(!r.data&&!r.km)return {nivel:0,txt:'Sem registro \u2014 toque para informar'};
+  var nivel=1,partes=[];
+  if(ikm>0&&r.km>0){
+    var falta=r.km+ikm-kmAtual;
+    if(falta<=0){nivel=3;partes.push('passou '+(-falta).toLocaleString('pt-BR')+' km');}
+    else{if(falta<=1000)nivel=Math.max(nivel,2);partes.push('faltam '+falta.toLocaleString('pt-BR')+' km');}
+  }
+  if(im>0&&r.data){
+    var lim=manSomaMeses(r.data,im),dias=manDias(lim);
+    if(dias<=0)nivel=3;else if(dias<=30)nivel=Math.max(nivel,2);
+    partes.push((dias<=0?'venceu em ':'at\u00e9 ')+lim.toLocaleDateString('pt-BR'));
+  }
+  if(!partes.length)return {nivel:0,txt:'Informe o km ou a data do \u00faltimo servi\u00e7o'};
+  return {nivel:nivel,txt:partes.join(' \u00b7 ')};
+}
+function manStatusVenc(iso){
+  if(!iso)return {nivel:0,txt:'Informe a data'};
+  var dias=manDias(new Date(iso+'T12:00:00'));
+  return {nivel:dias<0?3:dias<=30?2:1,txt:(dias<0?'Venceu em ':'Vence em ')+manBr(iso)+(dias>=0?' ('+dias+' dias)':'')};
+}
+var MAN_COR={'-1':'#64748B','0':'#64748B','1':'#10B981','2':'#F59E0B','3':'#EF4444'};
+function manAlertas(id){
+  var d=manLer(id),km=manKmAtual(id,d),venc=0,perto=0;
+  MAN_ITENS.forEach(function(i){var n=manStatus(i,d,km).nivel;if(n===3)venc++;if(n===2)perto++;});
+  MAN_VENC.forEach(function(i){var n=manStatusVenc(d.venc[i.k]).nivel;if(n===3)venc++;if(n===2)perto++;});
+  var out='';
+  if(venc)out+='<div style="font-size:12px;color:#EF4444;font-weight:700;margin-top:4px">\u26A0 '+venc+(venc>1?' itens vencidos':' item vencido')+'</div>';
+  if(perto)out+='<div style="font-size:12px;color:#F59E0B;font-weight:700;margin-top:4px">'+perto+' a vencer</div>';
+  return out;
+}
+function manRender(){
+  var el=document.getElementById('vei-manut');if(!el||!veiIdAtivo)return;
+  var d=manLer(veiIdAtivo),km=manKmAtual(veiIdAtivo,d);
+  function linha(k,nome,st,aberto){
+    return '<div style="border-left:4px solid '+MAN_COR[st.nivel]+';background:var(--surface2);border-radius:10px;padding:10px 12px;margin-bottom:6px">'+
+      '<div onclick="manAbrir(\''+k+'\')" style="cursor:pointer"><div style="font-size:14px;font-weight:700;color:#fff">'+nome+'</div>'+
+      '<div style="font-size:12px;color:'+(st.nivel>=2?MAN_COR[st.nivel]:'var(--text2)')+';margin-top:2px">'+st.txt+'</div></div>'+aberto+'</div>';
+  }
+  var itens=MAN_ITENS.map(function(i){
+    var r=d.itens[i.k]||{},form='';
+    if(manAberto===i.k){
+      var ikm=r.intKm!==undefined?r.intKm:i.km,im=r.intM!==undefined?r.intM:i.m;
+      form='<div style="margin-top:10px">'+
+        (i.d?'<div style="font-size:11px;color:var(--text2);margin-bottom:8px">\uD83D\uDCA1 '+i.d+'</div>':'')+
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+          '<div><label class="lbl">Feito em</label><input type="date" id="man-data" class="inp" value="'+(r.data||manHoje())+'"></div>'+
+          '<div><label class="lbl">Com quantos km</label><input type="number" id="man-km" class="inp" min="0" value="'+(r.km||km||'')+'"></div>'+
+          '<div><label class="lbl">Repetir a cada (km)</label><input type="number" id="man-ikm" class="inp" min="0" value="'+ikm+'"></div>'+
+          '<div><label class="lbl">ou a cada (meses)</label><input type="number" id="man-im" class="inp" min="0" value="'+im+'"></div>'+
+        '</div>'+
+        '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">'+
+          '<button type="button" class="btn btn-success btn-sm" style="flex:2" onclick="manSalvar(\''+i.k+'\')">\u2714 Salvar</button>'+
+          '<button type="button" class="btn btn-ghost btn-sm" style="flex:1" onclick="manNaoTenho(\''+i.k+'\')">'+(r.off?'Voltar a usar':'N\u00e3o tenho')+'</button>'+
+        '</div></div>';
+    }
+    return linha(i.k,i.n,manStatus(i,d,km),form);
+  }).join('');
+  var vencs=MAN_VENC.map(function(i){
+    var form='';
+    if(manAberto===i.k){
+      form='<div style="margin-top:10px;display:flex;gap:8px;align-items:flex-end"><div style="flex:1"><label class="lbl">Data de vencimento</label>'+
+        '<input type="date" id="man-venc" class="inp" value="'+(d.venc[i.k]||'')+'"></div>'+
+        '<button type="button" class="btn btn-success btn-sm" onclick="manSalvarVenc(\''+i.k+'\')">\u2714 Salvar</button></div>';
+    }
+    return linha(i.k,i.n,manStatusVenc(d.venc[i.k]),form);
+  }).join('');
+  var hist=d.hist.slice(0,15).map(function(h){
+    return '<div style="font-size:12px;color:var(--text2);padding:4px 0;border-bottom:1px solid var(--border)">'+manBr(h.data)+' \u00b7 '+escHtml(h.n)+(h.km?' \u00b7 '+h.km.toLocaleString('pt-BR')+' km':'')+'</div>';
+  }).join('');
+  el.innerHTML='<div style="font-size:12px;color:var(--text2);font-weight:700;margin-bottom:10px">\uD83D\uDD27 MANUTEN\u00C7\u00C3O</div>'+
+    '<div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:10px"><div style="flex:1"><label class="lbl">Km atual do od\u00f4metro</label>'+
+    '<input type="number" id="man-kmatual" class="inp" min="0" value="'+(km||'')+'" placeholder="Ex: 45820"></div>'+
+    '<button type="button" class="btn btn-ghost btn-sm" onclick="manSalvarKm()">Atualizar</button></div>'+
+    itens+
+    '<div style="font-size:12px;color:var(--text2);font-weight:700;margin:14px 0 8px">\uD83D\uDCC5 VENCIMENTOS</div>'+vencs+
+    (hist?'<div style="font-size:12px;color:var(--text2);font-weight:700;margin:14px 0 6px">SERVI\u00C7OS FEITOS</div>'+hist:'')+
+    '<div style="font-size:11px;color:#FCD34D;line-height:1.5;margin-top:10px">Os intervalos s\u00e3o uma refer\u00eancia geral para carro. Vale o que est\u00e1 no manual do seu ve\u00edculo: toque no item para ajustar.</div>';
+}
+function manAbrir(k){manAberto=manAberto===k?'':k;manRender();}
+function manNum(id){var v=parseInt(document.getElementById(id).value,10);return v>0?v:0;}
+function manSalvar(k){
+  var item=MAN_ITENS.filter(function(i){return i.k===k;})[0];
+  var data=document.getElementById('man-data').value,km=manNum('man-km');
+  if(!data){toast('Informe a data');return;}
+  if(data>manHoje()){toast('A data do servi\u00e7o n\u00e3o pode ser no futuro');return;}
+  var d=manLer(veiIdAtivo),ant=d.itens[k]||{};
+  d.itens[k]={data:data,km:km,intKm:manNum('man-ikm'),intM:manNum('man-im')};
+  if(ant.data!==data||ant.km!==km){
+    d.hist.unshift({k:k,n:item.n,data:data,km:km});
+    d.hist.sort(function(a,b){return a.data<b.data?1:a.data>b.data?-1:0;});
+  }
+  manGravar(veiIdAtivo,d);manAberto='';manRender();toast('Salvo \u2714');
+}
+function manNaoTenho(k){
+  var d=manLer(veiIdAtivo);d.itens[k]=d.itens[k]||{};d.itens[k].off=!d.itens[k].off;
+  manGravar(veiIdAtivo,d);manAberto='';manRender();
+}
+function manSalvarVenc(k){
+  var d=manLer(veiIdAtivo);d.venc[k]=document.getElementById('man-venc').value;
+  manGravar(veiIdAtivo,d);manAberto='';manRender();toast('Salvo \u2714');
+}
+function manSalvarKm(){
+  var v=manNum('man-kmatual');if(!v){toast('Informe o km');return;}
+  var d=manLer(veiIdAtivo);
+  if(v<manKmAtual(veiIdAtivo,{km:0,hist:d.hist})){toast('H\u00e1 um registro com km maior. Confira o valor.',4000);return;}
+  d.km=v;manGravar(veiIdAtivo,d);manRender();toast('Km atualizado');
+}
+
 function veiRenderResumo(){
   var el = document.getElementById('vei-detalhe-resumo');
   var logs = veiGetLogs(veiIdAtivo);
@@ -3263,6 +3420,7 @@ function abastSalvar(){
   document.getElementById('abast-km').value='';
   document.getElementById('abast-total-preview').textContent='R$ 0,00';
   toast('Abastecimento salvo! ✔');
+  manRender();
   veiRenderResumo();
   veiRenderHist();
 }
@@ -3304,6 +3462,7 @@ function veiExcluirVeiculo(){
   if(!confirm('Excluir '+v.nome+' e todos os registros?')) return;
   veiSetLista(lista.filter(function(x){return x.id!==veiIdAtivo;}));
   localStorage.removeItem('vei_logs_'+veiIdAtivo);
+  localStorage.removeItem('vei_manut_'+veiIdAtivo);
   veiIdAtivo=null;
   goTo('veiculos');
   toast('Veículo excluído');
