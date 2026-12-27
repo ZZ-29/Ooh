@@ -670,6 +670,7 @@ select{appearance:none;-webkit-appearance:none}
     <!-- Lua e mare -->
     <div id="tempo-vento" style="margin:0 12px 12px"></div>
     <div id="tempo-horas" style="margin:0 12px 12px"></div>
+    <div id="tempo-sol" style="margin:0 12px 12px"></div>
     <div id="tempo-lua" style="margin:0 12px 12px"></div>
     <div id="tempo-mare" style="margin:0 12px 12px"></div>
     <!-- Previsão 7 dias -->
@@ -2902,8 +2903,93 @@ function ventoRender(lat,lon){
   });
 }
 
+// posicao do sol (equacoes NOAA / Meeus de baixa precisao)
+function solPos(ms,lat,lon){
+  var R=Math.PI/180;
+  var t=(ms/86400000+2440587.5-2451545)/36525;
+  var L=(280.46646+t*(36000.76983+t*0.0003032))%360;
+  var M=357.52911+t*(35999.05029-0.0001537*t);
+  var C=Math.sin(M*R)*(1.914602-t*(0.004817+0.000014*t))+Math.sin(2*M*R)*(0.019993-0.000101*t)+Math.sin(3*M*R)*0.000289;
+  var om=125.04-1934.136*t;
+  var lam=L+C-0.00569-0.00478*Math.sin(om*R);
+  var eps=23+(26+(21.448-t*(46.815+t*(0.00059-t*0.001813)))/60)/60+0.00256*Math.cos(om*R);
+  var dec=Math.asin(Math.sin(eps*R)*Math.sin(lam*R));
+  var ra=Math.atan2(Math.cos(eps*R)*Math.sin(lam*R),Math.cos(lam*R))/R;
+  var d=ms/86400000+2440587.5-2451545;
+  var gmst=280.46061837+360.98564736629*d+0.000387933*t*t;
+  var H=(gmst+lon-ra)*R,f=lat*R;
+  var alt=Math.asin(Math.sin(f)*Math.sin(dec)+Math.cos(f)*Math.cos(dec)*Math.cos(H));
+  var az=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(f)-Math.tan(dec)*Math.cos(f))/R;
+  return {alt:alt/R,az:((az+180)%360+360)%360};
+}
+// nascente, ponto mais alto e poente do dia local de 'base'
+function solDia(base,lat,lon){
+  var ini=new Date(base.getFullYear(),base.getMonth(),base.getDate()).getTime();
+  var r={nasce:null,poe:null,alto:null},ant=solPos(ini,lat,lon);
+  for(var m=1;m<=1440;m++){
+    var ms=ini+m*60000,p=solPos(ms,lat,lon),a=ant.alt+0.833,b=p.alt+0.833;
+    if(a<0&&b>=0&&!r.nasce)r.nasce={ms:ms-60000+60000*(-a)/(b-a),az:p.az};
+    if(a>=0&&b<0)r.poe={ms:ms-60000+60000*a/(a-b),az:p.az};
+    if(!r.alto||p.alt>r.alto.alt)r.alto={ms:ms,alt:p.alt,az:p.az};
+    ant=p;
+  }
+  return r;
+}
+function solHora(ms){return new Date(ms).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});}
+function solSigla(az){return ['N','NNE','NE','ENE','L','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'][Math.round(az/22.5)%16];}
+// ceu visto de cima: borda = horizonte, centro = bem em cima da cabeca, Norte no alto
+function solXY(p){
+  var r=120*(90-Math.max(p.alt,0))/90,a=p.az*Math.PI/180;
+  return [(150+r*Math.sin(a)).toFixed(1),(150-r*Math.cos(a)).toFixed(1)];
+}
+function solCaminho(dia,lat,lon){
+  if(!dia.nasce||!dia.poe)return '';
+  var pts=[],i;
+  for(i=0;i<=48;i++)pts.push(solXY(solPos(dia.nasce.ms+(dia.poe.ms-dia.nasce.ms)*i/48,lat,lon)).join(','));
+  return pts.join(' ');
+}
+function solRender(lat,lon){
+  var el=document.getElementById('tempo-sol');if(!el)return;
+  var hoje=new Date(),dia=solDia(hoje,lat,lon);
+  if(!dia.nasce||!dia.poe){el.innerHTML='';return;}
+  var min=Math.round((dia.poe.ms-dia.nasce.ms)/60000);
+  var jun=solDia(new Date(hoje.getFullYear(),5,21),lat,lon),dez=solDia(new Date(hoje.getFullYear(),11,21),lat,lon);
+  function bloco(t,v,d){return '<div style="background:var(--surface2);border-radius:10px;padding:8px;text-align:center"><div style="font-size:11px;color:var(--text2)">'+t+'</div><div style="font-size:18px;font-weight:800;color:#fff">'+v+'</div><div style="font-size:11px;color:var(--text2)">'+d+'</div></div>';}
+  var svg='<svg viewBox="0 0 300 300" style="width:100%;max-width:340px;display:block;margin:10px auto 0">'+
+    '<circle cx="150" cy="150" r="120" fill="none" stroke="#475569"/><circle cx="150" cy="150" r="80" fill="none" stroke="#334155" stroke-dasharray="3 4"/><circle cx="150" cy="150" r="40" fill="none" stroke="#334155" stroke-dasharray="3 4"/>'+
+    '<g fill="#CBD5E1" font-size="14" font-weight="700" text-anchor="middle"><text x="150" y="22">N</text><text x="150" y="290">S</text><text x="284" y="155">L</text><text x="16" y="155">O</text></g>'+
+    '<polyline points="'+solCaminho(jun,lat,lon)+'" fill="none" stroke="#60A5FA" stroke-width="1.5" stroke-dasharray="4 4"/>'+
+    '<polyline points="'+solCaminho(dez,lat,lon)+'" fill="none" stroke="#F87171" stroke-width="1.5" stroke-dasharray="4 4"/>'+
+    '<polyline points="'+solCaminho(dia,lat,lon)+'" fill="none" stroke="#FBBF24" stroke-width="4"/>';
+  var h=new Date(dia.nasce.ms);h.setMinutes(0,0,0);
+  var linhas='';
+  for(var ms=h.getTime()+3600000;ms<dia.poe.ms;ms+=3600000){
+    var p=solPos(ms,lat,lon),c=solXY(p);
+    if(p.alt<0)continue;
+    svg+='<circle cx="'+c[0]+'" cy="'+c[1]+'" r="3" fill="#FDE68A"/>';
+    var hh=new Date(ms).getHours();
+    if(hh%3===0)svg+='<text x="'+c[0]+'" y="'+(parseFloat(c[1])+16)+'" fill="#FDE68A" font-size="11" text-anchor="middle">'+hh+'h</text>';
+    linhas+='<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);font-size:13px"><span>'+solHora(ms)+'</span><span>'+solSigla(p.az)+' ('+Math.round(p.az)+'\u00b0)</span><span>altura '+Math.round(p.alt)+'\u00b0</span></div>';
+  }
+  var agora=solPos(Date.now(),lat,lon);
+  if(agora.alt>0){var c2=solXY(agora);svg+='<circle cx="'+c2[0]+'" cy="'+c2[1]+'" r="9" fill="#F59E0B" stroke="#fff" stroke-width="2"/>';}
+  svg+='</svg>';
+  el.innerHTML='<div style="background:var(--surface);border-radius:14px;padding:14px;border:1px solid var(--border);">'+
+    '<div style="font-size:12px;color:var(--text2);font-weight:700;margin-bottom:8px">\u2600\uFE0F SOL HOJE</div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">'+
+      bloco('Nascente',solHora(dia.nasce.ms),solSigla(dia.nasce.az)+' '+Math.round(dia.nasce.az)+'\u00b0')+
+      bloco('Mais alto',solHora(dia.alto.ms),Math.round(dia.alto.alt)+'\u00b0 ao '+(dia.alto.az<90||dia.alto.az>270?'Norte':'Sul'))+
+      bloco('Poente',solHora(dia.poe.ms),solSigla(dia.poe.az)+' '+Math.round(dia.poe.az)+'\u00b0')+
+    '</div>'+
+    '<div style="font-size:12px;color:var(--text2);text-align:center;margin-top:8px">Dia com '+Math.floor(min/60)+'h '+(min%60)+'min de sol</div>'+
+    svg+
+    '<div style="font-size:11px;color:var(--text2);text-align:center;line-height:1.6">C\u00e9u visto de cima: borda = horizonte, centro = sobre a cabe\u00e7a<br><span style="color:#FBBF24">\u2501 hoje</span> \u00b7 <span style="color:#F87171">\u2505 ver\u00e3o (21/12)</span> \u00b7 <span style="color:#60A5FA">\u2505 inverno (21/06)</span></div>'+
+    '<details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px;color:#7DD3FC">Caminho hora a hora</summary>'+linhas+'</details>'+
+    '<div style="font-size:11px;color:var(--text2);margin-top:6px">Dire\u00e7\u00f5es em rela\u00e7\u00e3o ao norte verdadeiro (a b\u00fassola mostra o norte magn\u00e9tico, que \u00e9 diferente).</div></div>';
+}
 function buscarTempoCoords(lat,lon,nomeCidade){
   try{ventoRender(lat,lon);}catch(e){}
+  try{solRender(lat,lon);}catch(e){}
   try{luaRender(lat);}catch(e){}
   try{mareRender(lat,lon);}catch(e){}
   toast('🌐 Buscando clima...',3000);
