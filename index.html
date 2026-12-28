@@ -618,10 +618,10 @@ select{appearance:none;-webkit-appearance:none}
   <!-- Formulário de busca (escondido quando cidade salva) -->
   <div id="tempo-busca" style="padding:0 16px 8px">
     <div style="display:flex;gap:8px">
-      <input type="text" id="tempo-cidade" placeholder="Digite a cidade..." style="flex:1"
+      <input type="text" id="tempo-cidade" class="inp" placeholder="Digite a cidade..." enterkeyhint="search" style="flex:1;min-width:0"
         onclick="this.focus()" onfocus="this.select()"
         onkeydown="if(event.key==='Enter'){buscarCidade();this.blur();}">
-      <button class="btn btn-primary" style="padding:12px 16px" onclick="buscarCidade()">&#x1F50D;</button>
+      <button class="btn btn-primary" style="padding:12px 20px;width:auto;flex:0 0 auto" onclick="buscarCidade()">&#x1F50D;</button>
     </div>
     <div style="margin-top:10px">
       <div style="font-size:11px;color:var(--text2);font-weight:700;margin-bottom:6px;letter-spacing:0.5px">CIDADES RÁPIDAS</div>
@@ -2710,15 +2710,27 @@ function usarGPS(){
   },{timeout:15000,maximumAge:300000,enableHighAccuracy:true});
 }
 
+var UF_NOMES={AC:'Acre',AL:'Alagoas',AP:'Amapá',AM:'Amazonas',BA:'Bahia',CE:'Ceará',DF:'Distrito Federal',ES:'Espírito Santo',GO:'Goiás',MA:'Maranhão',MT:'Mato Grosso',MS:'Mato Grosso do Sul',MG:'Minas Gerais',PA:'Pará',PB:'Paraíba',PR:'Paraná',PE:'Pernambuco',PI:'Piauí',RJ:'Rio de Janeiro',RN:'Rio Grande do Norte',RS:'Rio Grande do Sul',RO:'Rondônia',RR:'Roraima',SC:'Santa Catarina',SP:'São Paulo',SE:'Sergipe',TO:'Tocantins'};
+// aceita "Brusque", "Brusque SC", "Brusque, SC" ou "Brusque-SC" (o servico de busca nao entende a sigla)
+function separarUF(txt){
+  var m=txt.match(/^(.*?)\s*[,\/\- ]\s*([A-Za-z]{2})$/);
+  if(m&&m[1]&&UF_NOMES[m[2].toUpperCase()])return {nome:m[1],estado:UF_NOMES[m[2].toUpperCase()]};
+  return {nome:txt,estado:''};
+}
 function buscarCidade(){
   var cidade=document.getElementById('tempo-cidade').value.trim();
   if(!cidade){toast('Digite o nome da cidade');return;}
+  var q=separarUF(cidade);
   mostrarTempoLoading();
-  fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(cidade)+'&count=1&language=pt&format=json')
+  fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(q.nome)+'&count=20&language=pt&format=json')
     .then(function(r){return r.json();})
     .then(function(d){
-      if(!d.results||!d.results.length){esconderTempoLoading();toast('Cidade nao encontrada');return;}
-      var r=d.results[0];
+      var lista=d.results||[];
+      if(q.estado)lista=lista.filter(function(x){return x.country_code==='BR'&&x.admin1===q.estado;});
+      if(!lista.length){esconderTempoLoading();toast('Cidade nao encontrada');return;}
+      // entre varias com o mesmo nome, prefere Santa Catarina e depois o Brasil
+      var r=lista.filter(function(x){return x.country_code==='BR'&&x.admin1==='Santa Catarina';})[0]||
+            lista.filter(function(x){return x.country_code==='BR';})[0]||lista[0];
       var nome=r.name+(r.admin1?', '+r.admin1:'')+(r.country_code?', '+r.country_code:'');
       buscarTempoCoords(r.latitude,r.longitude,nome);
     })
